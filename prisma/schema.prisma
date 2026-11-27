@@ -1,0 +1,32 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model User {
+  id       Int      @id @default(autoincrement())
+  email    String   @unique
+  password String   // Hashed via bcrypt
+  name     String
+}
+
+model OutletProfile {
+  id           Int      @id @default(autoincrement())
+  name         String
+  businessType String
+  requirements String   // e.g., "Needs 1000 sqft, heavy foot traffic"
+}
+
+model Report {
+  id          Int      @id @default(autoincrement())
+  locationLat Float
+  locationLng Float
+  radius      Int
+  manualData  Json     // Rent, footfall, lease notes
+  factsObject Json     // API gathered data (population, transit)
+  aiReport    String   @db.Text
+  createdAt   DateTime @default(now())
+}

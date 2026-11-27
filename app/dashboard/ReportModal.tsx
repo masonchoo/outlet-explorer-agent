@@ -1,0 +1,416 @@
+"use client";
+
+import ReactMarkdown from "react-markdown";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  AlertIcon,
+  CloseIcon,
+  MapPinIcon,
+  SparklesIcon,
+} from "../components/icons";
+import type { GrowthArea } from "@/app/lib/analysis-types";
+
+type ReportModalProps = {
+  areaName: string;
+  lat: number;
+  lng: number;
+  onClose: () => void;
+  onGrowthAreas: (areas: GrowthArea[]) => void;
+  onFocusArea: (area: GrowthArea) => void;
+  onShowOnMap: () => void;
+};
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isGrowthArea(value: unknown): value is GrowthArea {
+  if (!isObject(value)) return false;
+
+  return (
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    Number.isFinite(Number(value.lat)) &&
+    Number.isFinite(Number(value.lng)) &&
+    Number.isFinite(Number(value.score)) &&
+    typeof value.rationale === "string"
+  );
+}
+
+function scoreBadgeClass(score: number): string {
+  if (score >= 80) {
+    return "border-emerald-400/25 bg-emerald-400/10 text-emerald-300";
+  }
+  if (score >= 65) {
+    return "border-amber-400/25 bg-amber-400/10 text-amber-300";
+  }
+
+  return "border-white/10 bg-white/[0.04] text-slate-300";
+}
+
+export default function ReportModal({
+  areaName,
+  lat,
+  lng,
+  onClose,
+  onGrowthAreas,
+  onFocusArea,
+  onShowOnMap,
+}: ReportModalProps) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  const [footfall, setFootfall] = useState("");
+  const [rent, setRent] = useState("");
+  const [competitors, setCompetitors] = useState("Low (0-1 stores)");
+  const [aiAnalysis, setAiAnalysis] = useState("");
+  const [growthAreas, setGrowthAreas] = useState<GrowthArea[]>([]);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", handleKeyDown);
+    closeButtonRef.current?.focus();
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onClose]);
+
+  async function generateAIReport() {
+    if (!areaName || isAnalyzing) return;
+
+    setIsAnalyzing(true);
+    setAiAnalysis("");
+    setGrowthAreas([]);
+    onGrowthAreas([]);
+    setError("");
+
+    try {
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          area: areaName,
+          lat,
+          lng,
+          footfall,
+          rent,
+          competitors,
+        }),
+      });
+
+      const payload: unknown = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        const message =
+          isObject(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "Failed to generate the AI report.";
+        throw new Error(message);
+      }
+
+      const analysis =
+        isObject(payload) && typeof payload.analysis === "string"
+          ? payload.analysis.trim()
+          : "";
+
+      const areas =
+        isObject(payload) && Array.isArray(payload.growth_areas)
+          ? (payload.growth_areas as unknown[]).filter(isGrowthArea)
+          : [];
+
+      if (!analysis && areas.length === 0) {
+        throw new Error("The AI service returned an empty response.");
+      }
+
+      setAiAnalysis(
+        analysis ||
+          "Nearby growth areas were identified from the selected location.",
+      );
+      setGrowthAreas(areas);
+      onGrowthAreas(areas);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Failed to connect to the AI server.",
+      );
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-md sm:p-6"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-modal-title"
+        className="animate-fade-in relative flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#050a17]/95 shadow-2xl shadow-black/60 md:flex-row"
+      >
+        <button
+          ref={closeButtonRef}
+          type="button"
+          onClick={onClose}
+          aria-label="Close report dialog"
+          className="absolute right-3 top-3 z-20 rounded-lg border border-transparent p-1.5 text-slate-500 transition-colors hover:border-white/10 hover:bg-white/[0.06] hover:text-slate-200"
+        >
+          <CloseIcon className="h-4 w-4" />
+        </button>
+
+        {/* Metrics */}
+        <section className="custom-scrollbar flex-1 space-y-5 overflow-y-auto border-b border-white/[0.08] p-5 sm:p-6 md:border-b-0 md:border-r">
+          <div className="pr-10">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-300/80">
+              AI location report
+            </p>
+            <h2
+              id="report-modal-title"
+              className="mt-1 text-xl font-semibold tracking-tight text-white"
+            >
+              Outlet metrics
+            </h2>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              Add local assumptions, then let the AI analyst weigh growth and
+              risk factors.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5">
+            <div className="flex items-start gap-2.5">
+              <MapPinIcon className="mt-0.5 h-4 w-4 shrink-0 text-indigo-300" />
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  Target location
+                </p>
+                <p className="mt-1 line-clamp-3 text-xs leading-5 text-slate-200">
+                  {areaName || "Resolving location..."}
+                </p>
+                <p className="mt-1 font-mono text-[10px] text-slate-600">
+                  {lat.toFixed(5)}, {lng.toFixed(5)}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-slate-400">
+                Footfall / day
+              </span>
+              <input
+                type="number"
+                min="0"
+                inputMode="numeric"
+                value={footfall}
+                onChange={(event) => setFootfall(event.target.value)}
+                placeholder="5000"
+                className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2.5 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-500/20"
+              />
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-slate-400">
+                Rent (RM / month)
+              </span>
+              <input
+                type="number"
+                min="0"
+                inputMode="numeric"
+                value={rent}
+                onChange={(event) => setRent(event.target.value)}
+                placeholder="12000"
+                className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2.5 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-500/20"
+              />
+            </label>
+          </div>
+
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-medium text-slate-400">
+              Competitor presence
+            </span>
+            <select
+              value={competitors}
+              onChange={(event) => setCompetitors(event.target.value)}
+              className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2.5 text-sm text-slate-200 outline-none transition focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-500/20"
+            >
+              <option>Low (0-1 stores)</option>
+              <option>Medium (2-3 stores)</option>
+              <option>High (4+ stores)</option>
+            </select>
+          </label>
+
+          <button
+            type="button"
+            onClick={generateAIReport}
+            disabled={isAnalyzing || !areaName}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isAnalyzing ? (
+              <>
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                Generating report...
+              </>
+            ) : (
+              <>
+                <SparklesIcon className="h-4 w-4" />
+                Run AI analysis
+              </>
+            )}
+          </button>
+
+          <p className="text-[10px] leading-4 text-slate-600">
+            Estimates are most useful when footfall and rent reflect the
+            specific unit or floor you are evaluating.
+          </p>
+        </section>
+
+        {/* AI insights */}
+        <section
+          className="flex min-h-[300px] flex-1 flex-col overflow-hidden p-5 sm:p-6 md:max-w-[55%]"
+          aria-busy={isAnalyzing}
+        >
+          <div className="flex items-center justify-between border-b border-white/[0.08] pb-3 pr-8">
+            <div className="flex items-center gap-2">
+              <SparklesIcon className="h-4 w-4 text-indigo-300" />
+              <h3 className="text-sm font-semibold text-slate-100">
+                AI analyst insights
+              </h3>
+            </div>
+            {(aiAnalysis || growthAreas.length > 0) && !isAnalyzing && (
+              <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-emerald-300">
+                Ready
+              </span>
+            )}
+          </div>
+
+          <div className="custom-scrollbar mt-4 flex-1 overflow-y-auto pr-1">
+            {isAnalyzing ? (
+              <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-4 text-center">
+                <span className="h-9 w-9 animate-spin rounded-full border-2 border-indigo-400/20 border-t-indigo-400" />
+                <div>
+                  <p className="text-sm font-medium text-slate-300">
+                    Evaluating location metrics
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Scoring nearby growth areas and building the report...
+                  </p>
+                </div>
+              </div>
+            ) : error ? (
+              <div className="flex items-start gap-3 rounded-xl border border-rose-400/20 bg-rose-500/[0.06] p-4">
+                <AlertIcon className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+                <div>
+                  <p className="text-sm font-medium text-rose-200">
+                    Analysis failed
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">
+                    {error}
+                  </p>
+                </div>
+              </div>
+            ) : growthAreas.length > 0 || aiAnalysis ? (
+              <>
+                {growthAreas.length > 0 && (
+                  <div className="mb-4 rounded-xl border border-emerald-400/15 bg-emerald-400/[0.04] p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-300/80">
+                          Nearby growth areas
+                        </p>
+                        <p className="mt-1 text-[11px] leading-4 text-slate-500">
+                          AI-selected around the target. Tap one to locate it
+                          on the map.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onShowOnMap}
+                        className="shrink-0 rounded-lg border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-200 transition hover:bg-emerald-400/15"
+                      >
+                        Show on map
+                      </button>
+                    </div>
+
+                    <div className="mt-3 grid gap-2">
+                      {growthAreas.map((area) => (
+                        <button
+                          key={area.id}
+                          type="button"
+                          onClick={() => onFocusArea(area)}
+                          className="group flex w-full items-start gap-3 rounded-xl border border-white/[0.08] bg-slate-950/45 p-2.5 text-left transition hover:border-emerald-400/25 hover:bg-emerald-400/[0.05]"
+                        >
+                          <span
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-xs font-bold ${scoreBadgeClass(area.score)}`}
+                          >
+                            {area.score}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="truncate text-xs font-semibold text-slate-100">
+                                {area.name}
+                              </span>
+                              <span className="text-[9px] font-medium uppercase tracking-[0.08em] text-slate-500">
+                                {area.category}
+                              </span>
+                            </span>
+                            <span className="mt-1 line-clamp-2 block text-[11px] leading-4 text-slate-500">
+                              {area.rationale}
+                            </span>
+                            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-emerald-300/80">
+                              {area.growth_driver && (
+                                <span>{area.growth_driver}</span>
+                              )}
+                              {typeof area.distance_km === "number" && (
+                                <span className="text-slate-600">
+                                  {area.distance_km.toFixed(1)} km away
+                                </span>
+                              )}
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {aiAnalysis ? (
+                  <div className="ai-markdown">
+                    <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <div className="flex h-full min-h-[240px] flex-col items-center justify-center px-4 text-center">
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-slate-400">
+                  <SparklesIcon className="h-6 w-6" />
+                </span>
+                <p className="mt-4 text-sm font-medium text-slate-300">
+                  Your AI report will appear here
+                </p>
+                <p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">
+                  Enter the metrics on the left and run the analysis to generate
+                  localized growth and risk factors.
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>,
+    document.body,
+  );
+}
