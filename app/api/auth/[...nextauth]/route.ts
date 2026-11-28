@@ -29,18 +29,37 @@ const handler = NextAuth({
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
 
-        const user = await prisma.user.findUnique({
-          where: { email: credentials.email }
-        });
+        try {
+          const email = credentials.email.trim();
+          const user = await prisma.user.findUnique({
+            where: { email },
+          });
 
-        if (!user) return null;
+          console.log("Auth check:", {
+            email,
+            foundUser: !!user,
+            hasPassword: !!user?.password,
+          });
 
-        const isPasswordValid = await bcrypt.compare(credentials.password, user.password);
-        console.log("Password valid:", isPasswordValid);
-        
-        if (!isPasswordValid) return null;
+          if (!user || !user.password) return null;
 
-        return { id: user.id.toString(), email: user.email, name: user.name };
+          const isPasswordValid = await bcrypt.compare(
+            credentials.password,
+            user.password
+          );
+          console.log("Password match:", isPasswordValid);
+
+          if (!isPasswordValid) return null;
+
+          return {
+            id: user.id.toString(),
+            email: user.email,
+            name: user.name,
+          };
+        } catch (err) {
+          console.error("Authorize error:", err);
+          return null;
+        }
       }
     })
   ],
