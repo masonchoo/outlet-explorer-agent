@@ -23,7 +23,6 @@
     "mariadb": "^3.5.5",
     "next": "16.4.6",
     "next-auth": "^4.24.15",
-    "prisma": "^8.0.0-rc.34",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-markdown": "^10.1.0"
@@ -40,6 +39,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "postcss": "^8.5.33",
+    "prisma": "^7.10.1",
     "tailwindcss": "^4.3.3",
     "typescript": "^5"
   },
