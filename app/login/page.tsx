@@ -34,7 +34,7 @@ export default function LoginPage() {
 
       // Navigate on the current origin rather than trusting a callback URL
       // that may point at a different host in local or LAN development.
-      router.push("/dashboard");
+      window.location.assign("/dashboard");
     } catch {
       setError("Unable to sign in right now. Please try again.");
       setIsSubmitting(false);
