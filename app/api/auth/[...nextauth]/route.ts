@@ -36,6 +36,7 @@ const handler = NextAuth({
         if (!user) return null;
 
         const isPasswordValid = await bcrypt.compare(credentials.password, user.password);
+        console.log("Password valid:", isPasswordValid);
         
         if (!isPasswordValid) return null;
 
