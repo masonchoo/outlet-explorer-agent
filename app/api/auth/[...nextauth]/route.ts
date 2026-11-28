@@ -9,11 +9,17 @@ const isLocal = dbUrl.hostname === "localhost" || dbUrl.hostname === "127.0.0.1"
 
 const adapter = new PrismaMariaDb({
   host: dbUrl.hostname,
-  port: Number(dbUrl.port) || 3306,
+  port: Number(dbUrl.port) || 4000,
   user: decodeURIComponent(dbUrl.username),
   password: decodeURIComponent(dbUrl.password),
   database: dbUrl.pathname.replace(/^\//, ""),
-  ssl: isLocal ? undefined : { rejectUnauthorized: true },
+  connectTimeout: 10000,
+  ssl: isLocal
+    ? undefined
+    : {
+        rejectUnauthorized: true,
+        minVersion: "TLSv1.2",
+      },
 });
 
 const prisma = new PrismaClient({ adapter });
