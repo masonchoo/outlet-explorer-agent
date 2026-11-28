@@ -9,7 +9,7 @@ const DynamicMap = dynamic(() => import("./MapComponent"), {
       <span className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-400/25 border-t-indigo-400" />
       <div className="text-center">
         <p className="text-sm font-medium text-slate-300">
-          Booting MapLibre engine
+          Booting map engine
         </p>
         <p className="mt-1 text-xs text-slate-500">
           Loading dark vector tiles...
