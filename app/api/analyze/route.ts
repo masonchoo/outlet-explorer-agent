@@ -231,8 +231,6 @@ async function fetchNearbyCandidates(
 
   const candidates: Candidate[] = [];
 
-  // Malls and transit nodes are the strongest nearby anchors for a cafe
-  // outlet. Two bounded Nominatim searches keep this fast and low-volume.
   for (const query of ["shopping mall", "museum", "railway station"]) {
     try {
       candidates.push(...(await fetchNominatimCandidates(query, lat, lng)));
@@ -374,7 +372,7 @@ function normalizeGrowthAreas(
       score,
       rationale:
         asString(raw.rationale) ||
-        "Nearby area with potential for additional cafe footfall.",
+        "Nearby area with potential for additional outlet foot traffic and appraisal demand.",
       growth_driver: asString(raw.growth_driver) || undefined,
       distance_km: Number(distance.toFixed(2)),
       source: "ai",
@@ -402,7 +400,7 @@ function fallbackGrowthAreas(candidates: Candidate[]): GrowthArea[] {
     lng: candidate.lng,
     category: candidate.category,
     score: candidate.category === "Shopping mall" ? 78 : 72,
-    rationale: `Nearby ${candidate.category.toLowerCase()} anchor identified from OpenStreetMap. Validate footfall, competition, and rent before committing.`,
+    rationale: `Nearby ${candidate.category.toLowerCase()} anchor identified from OpenStreetMap. Validate foot traffic, competition, and rent before committing.`,
     growth_driver: "OSM growth anchor",
     distance_km: candidate.distance_km,
     source: "osm",
@@ -471,15 +469,25 @@ export async function POST(req: Request) {
       ? await fetchWithBudget(lat, lng)
       : [];
 
+    const footfallLine =
+      footfall !== "not provided"
+        ? `${footfall} people/day (user estimate)`
+        : "not provided — provide a rough estimated daily foot traffic range for this area/property type and explicitly label it as an AI estimate";
+
+    const rentLine =
+      rent !== "not provided"
+        ? `RM ${rent}/month (user estimated or asking rent)`
+        : "not provided — provide a rough estimated monthly RM range for this area/property type and explicitly label it as an AI estimate";
+
     const prompt = `Act as an expert commercial outlet/retail analyst for Jewel Cafe, a second-hand buying and recycling specialty chain that appraises and purchases pre-owned valuables—such as gold, jewelry, luxury watches, and designer bags—for instant cash or bank transfer currently operating in Malaysia.
 
-Evaluate this potential new outlet:
+Evaluate this potential new outlet for on-the-ground scouting:
 - Location/Building Name: ${area}
 - Coordinates: ${hasCoordinates ? `${lat}, ${lng}` : "not provided"}
-- Estimated Footfall: ${footfall} people/day
-- Estimated Monthly Rent: RM ${rent}
-- Customer target by races in Chinese, Malay and Indian
-- Competitor Presence: ${competitors}
+- Foot Traffic / Day: ${footfallLine}
+- Monthly Rent (RM): ${rentLine}
+- Shopper & Item Fit: Evaluate typical mall/area visitors, likely item categories they bring (gold, jewelry, luxury watches, designer bags/valuables), and customer movements across Chinese, Malay, Indian, and other local groups
+- Local Market & Competitor Presence: ${competitors} (assess surrounding retail/market activity and nearby pawn/gold/second-hand/resale competition)
 
 ${candidatePrompt(candidates)}
 
@@ -505,7 +513,8 @@ Rules:
 - Prefer the provided OpenStreetMap anchors when they are relevant.
 - Do not invent coordinates far from the selected site.
 - score must be a number between 0 and 100, not a string.
-- Describe usual total customer movements in Chinese, Malay, Indian or others.
+- Whenever foot traffic or monthly rent is not provided, give a rough estimated range and explicitly label it as an AI estimate to be verified on site or with leasing.
+- Cover shopper profile, item fit (gold, jewelry, watches, designer bags), and customer movement across Chinese, Malay, Indian, or other groups, plus local market conditions.
 - Keep the analysis concise so the response is fast.`;
 
     const apiUrl = process.env.OMLX_API_URL;

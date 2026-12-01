@@ -101,8 +101,8 @@ export default function ReportModal({
           area: areaName,
           lat,
           lng,
-          footfall,
-          rent,
+          footfall: footfall.trim(),
+          rent: rent.trim(),
           competitors,
         }),
       });
@@ -181,11 +181,11 @@ export default function ReportModal({
               id="report-modal-title"
               className="mt-1 text-xl font-semibold tracking-tight text-white"
             >
-              Outlet metrics
+              Scouting inputs
             </h2>
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              Add local assumptions, then let the AI analyst weigh growth and
-              risk factors.
+              Enter any known estimates or quotes for the site, or leave them
+              blank so the AI estimates typical ranges.
             </p>
           </div>
 
@@ -209,7 +209,7 @@ export default function ReportModal({
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-slate-400">
-                Footfall / day
+                Est. foot traffic / day
               </span>
               <input
                 type="number"
@@ -217,14 +217,14 @@ export default function ReportModal({
                 inputMode="numeric"
                 value={footfall}
                 onChange={(event) => setFootfall(event.target.value)}
-                placeholder="5000"
+                placeholder="Optional (e.g. 5000)"
                 className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2.5 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-500/20"
               />
             </label>
 
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-slate-400">
-                Rent (RM / month)
+                Est. / asking rent (RM)
               </span>
               <input
                 type="number"
@@ -232,7 +232,7 @@ export default function ReportModal({
                 inputMode="numeric"
                 value={rent}
                 onChange={(event) => setRent(event.target.value)}
-                placeholder="12000"
+                placeholder="Optional (e.g. 12000)"
                 className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2.5 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-500/20"
               />
             </label>
@@ -240,7 +240,7 @@ export default function ReportModal({
 
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium text-slate-400">
-              Competitor presence
+              Local market / competitor presence
             </span>
             <select
               value={competitors}
@@ -273,8 +273,9 @@ export default function ReportModal({
           </button>
 
           <p className="text-[10px] leading-4 text-slate-600">
-            Estimates are most useful when footfall and rent reflect the
-            specific unit or floor you are evaluating.
+            Blank traffic or rent fields are estimated by the AI as rough
+            benchmarks—always verify actual quotes and mall/street activity on
+            site.
           </p>
         </section>
 
@@ -303,7 +304,7 @@ export default function ReportModal({
                 <span className="h-9 w-9 animate-spin rounded-full border-2 border-indigo-400/20 border-t-indigo-400" />
                 <div>
                   <p className="text-sm font-medium text-slate-300">
-                    Evaluating location metrics
+                    Evaluating location & market fit
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
                     Scoring nearby growth areas and building the report...
@@ -402,8 +403,8 @@ export default function ReportModal({
                   Your AI report will appear here
                 </p>
                 <p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">
-                  Enter the metrics on the left and run the analysis to generate
-                  localized growth and risk factors.
+                  Run the analysis to evaluate shopper/item fit, local market
+                  dynamics, and nearby growth areas.
                 </p>
               </div>
             )}
