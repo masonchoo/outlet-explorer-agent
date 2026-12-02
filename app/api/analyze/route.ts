@@ -522,7 +522,7 @@ Rules:
     const model = process.env.OMLX_MODEL;
 
     if (!apiUrl || !model) {
-      throw new Error("The OMLX AI service is not configured.");
+      throw new Error("The AI service is not configured.");
     }
 
     const response = await fetch(`${apiUrl}/chat/completions`, {
@@ -543,9 +543,7 @@ Rules:
         ],
         temperature: 0.35,
         max_tokens: 1600,
-        // Qwen reasoning models otherwise spend most of the latency (and
-        // token budget) on hidden chain-of-thought before the JSON answer.
-        enable_thinking: false,
+        thinking: { type: "disabled" },
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
@@ -554,7 +552,7 @@ Rules:
     if (!response.ok) {
       const details = await response.text().catch(() => "");
       throw new Error(
-        `OMLX responded with ${response.status}${details ? `: ${details.slice(0, 200)}` : ""}`,
+        `AI provider responded with ${response.status}${details ? `: ${details.slice(0, 200)}` : ""}`,
       );
     }
 
