@@ -1,4 +1,4 @@
-# Jewel Cafe OS
+# JC GridScout
 
 Outlet location intelligence dashboard for Jewel Cafe. It combines a MapLibre
 3D map, OpenStreetMap geocoding, and an OMLX-backed AI analyst.

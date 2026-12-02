@@ -23,7 +23,7 @@ export default async function DashboardPage() {
           </span>
           <span>
             <span className="block text-base font-semibold tracking-tight text-white">
-              Jewel Cafe OS
+              JC GridScout
             </span>
             <span className="block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">
               Location intelligence

@@ -58,7 +58,7 @@ export default function LoginPage() {
           </span>
           <span>
             <span className="block text-sm font-semibold tracking-tight text-white">
-              Jewel Cafe OS
+              JC GridScout
             </span>
             <span className="block text-[9px] font-medium uppercase tracking-[0.18em] text-slate-500">
               Location intelligence

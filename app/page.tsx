@@ -43,7 +43,7 @@ export default function Home() {
           </span>
           <span>
             <span className="block text-base font-semibold tracking-tight text-white">
-              Jewel Cafe OS
+              JC GridScout
             </span>
             <span className="block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">
               Location intelligence
@@ -71,7 +71,7 @@ export default function Home() {
       <section className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center py-16 sm:py-24">
         <div className="inline-flex w-fit items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-          Live OpenStreetMap search
+          Live Map search
         </div>
 
         <h1 className="mt-6 max-w-4xl text-4xl font-semibold leading-[1.06] tracking-tight text-white sm:text-6xl">
@@ -122,7 +122,7 @@ export default function Home() {
       </section>
 
       <footer className="relative z-10 mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-3 border-t border-white/[0.08] py-5 text-[10px] text-slate-600 sm:flex-row">
-        <p>Jewel Cafe OS · Outlet potential intelligence</p>
+        <p>JC GridScout · Outlet potential intelligence</p>
         {/* <p className="flex items-center gap-1.5">
           <BuildingIcon className="h-3.5 w-3.5" />
           Map data ©{" "}
