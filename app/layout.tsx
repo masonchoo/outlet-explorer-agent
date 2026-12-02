@@ -15,11 +15,11 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Jewel Cafe OS",
-    template: "%s · Jewel Cafe OS",
+    default: "JC GridScout",
+    template: "%s · JC GridScout",
   },
   description:
-    "Find, evaluate, and compare outlet locations with OpenStreetMap and AI-backed analysis.",
+    "Find, evaluate, and compare outlet locations with AI-backed analysis.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
