@@ -476,7 +476,7 @@ export async function POST(req: Request) {
 
     const rentLine =
       rent !== "not provided"
-        ? `RM ${rent}/month (user asking or estimated rent) — compare against a rough estimated typical monthly RM benchmark for this area/property type and note the approximate comparison/ratio`
+        ? `RM ${rent}/month (user estimated or asking rent)`
         : "not provided — provide a rough estimated monthly RM range for this area/property type and explicitly label it as an AI estimate";
 
     const prompt = `Act as an expert commercial outlet/retail analyst for Jewel Cafe, a second-hand buying and recycling specialty chain that appraises and purchases pre-owned valuables—such as gold, jewelry, luxury watches, and designer bags—for instant cash or bank transfer currently operating in Malaysia.
@@ -507,19 +507,12 @@ Return ONLY a valid JSON object (no markdown fences and no text before or after 
   ]
 }
 
-Growth Area Score Rubric (0-100):
-- Base each score on: (1) local market strength & competition balance, (2) shopper & item fit (likelihood of nearby visitors carrying gold, jewelry, luxury watches, or designer bags for appraisal), (3) anchor/accessibility draw and proximity, and (4) how the provided or estimated rent compares against a rough estimated local benchmark.
-- 80-100: Strong local market/anchor draw, clear fit for valuable/appraisal items, manageable competition, and reasonable rent vs. rough benchmark.
-- 65-79: Solid secondary potential or moderate trade-offs (e.g., tighter competition, mixed item fit, or moderately elevated rent vs. rough benchmark) needing on-site validation.
-- Below 65: Weak shopper/item fit, heavy saturation, or rent that appears high relative to typical local estimates.
-
 Rules:
 - Provide 3 or 4 growth areas.
 - Every area must be within 6 km of the selected site.
 - Prefer the provided OpenStreetMap anchors when they are relevant.
 - Do not invent coordinates far from the selected site.
-- score must be a number between 0 and 100, not a string, following the rubric above.
-- When monthly rent is provided, state a rough estimated typical RM benchmark for that area/property type, note how the provided rent compares/ratios against it, and clearly label the benchmark as an AI estimate.
+- score must be a number between 0 and 100, not a string.
 - Whenever foot traffic or monthly rent is not provided, give a rough estimated range and explicitly label it as an AI estimate to be verified on site or with leasing.
 - Cover shopper profile, item fit (gold, jewelry, watches, designer bags), and customer movement across Chinese, Malay, Indian, or other groups, plus local market conditions.
 - Keep the analysis concise so the response is fast.`;
@@ -550,6 +543,7 @@ Rules:
         ],
         temperature: 0.35,
         max_tokens: 1600,
+        thinking: { type: "disabled" },
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
