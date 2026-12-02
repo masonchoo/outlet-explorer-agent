@@ -11,7 +11,7 @@ import * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PlaceSearch from "./PlaceSearch";
 import ReportModal from "./ReportModal";
-import { CrosshairIcon } from "../components/icons";
+import { CloseIcon, CrosshairIcon } from "../components/icons";
 import type { MapPoint } from "@/app/lib/map-types";
 import type { GrowthArea } from "@/app/lib/analysis-types";
 
@@ -79,6 +79,7 @@ export default function MapComponent() {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isPopupOpen, setIsPopupOpen] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [isMapLoaded, setIsMapLoaded] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const [growthAreas, setGrowthAreas] = useState<GrowthArea[]>([]);
@@ -147,12 +148,31 @@ export default function MapComponent() {
     [handleLocationSelect, resolveArea],
   );
 
-  const handleLocate = useCallback(() => {
+  const handleLocate = useCallback(async () => {
+    setLocationNotice(null);
+
     if (!navigator.geolocation) {
-      handleAreaFound(
-        "Location access is unavailable. Search for a place instead.",
+      setLocationNotice(
+        "Location access is unavailable in this browser. Search for the place manually.",
       );
       return;
+    }
+
+    if ("permissions" in navigator) {
+      try {
+        const permission = await navigator.permissions.query({
+          name: "geolocation",
+        });
+
+        if (permission.state === "denied") {
+          setLocationNotice(
+            "Location permission is blocked. Enable Location Services for this browser, or search for the place manually.",
+          );
+          return;
+        }
+      } catch {
+        // Permissions API is not available; let the geolocation call decide.
+      }
     }
 
     setIsLocating(true);
@@ -170,23 +190,39 @@ export default function MapComponent() {
           duration: 900,
         });
 
+        setLocationNotice(null);
         handleLocationSelect(point);
         void resolveArea(point);
         setIsLocating(false);
       },
-      () => {
-        reverseRequestId.current += 1;
+      (error) => {
         setIsLocating(false);
-        handleAreaFound(
-          "Location access is unavailable. Search for a place instead.",
+
+        if (error.code === error.PERMISSION_DENIED) {
+          setLocationNotice(
+            "Location permission was denied. Enable Location Services for this browser, or search for the place manually.",
+          );
+          return;
+        }
+
+        if (error.code === error.POSITION_UNAVAILABLE) {
+          setLocationNotice(
+            "Location services could not determine your position (CoreLocation is unavailable). Search for the place manually.",
+          );
+          return;
+        }
+
+        setLocationNotice(
+          "The location request timed out. Search for the place manually instead.",
         );
       },
       {
-        enableHighAccuracy: true,
-        timeout: 10_000,
+        enableHighAccuracy: false,
+        timeout: 8_000,
+        maximumAge: 60_000,
       },
     );
-  }, [handleAreaFound, handleLocationSelect, resolveArea]);
+  }, [handleLocationSelect, resolveArea]);
 
   const closeModal = useCallback(() => {
     setIsReportModalOpen(false);
@@ -386,6 +422,22 @@ export default function MapComponent() {
           {isLocating ? "Locating..." : "Locate me"}
         </button>
 
+        {locationNotice && (
+          <div className="absolute right-4 top-36 z-[950] max-w-[290px] rounded-xl border border-amber-400/25 bg-slate-950/95 p-3 text-[11px] leading-4 text-amber-100 shadow-xl shadow-black/40 backdrop-blur-md lg:top-20">
+            <div className="flex items-start gap-2">
+              <p className="flex-1">{locationNotice}</p>
+              <button
+                type="button"
+                onClick={() => setLocationNotice(null)}
+                aria-label="Dismiss location message"
+                className="rounded p-0.5 text-amber-200/60 transition-colors hover:text-amber-100"
+              >
+                <CloseIcon className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {newLocation && (
           <Marker
             longitude={newLocation.lng}
@@ -480,7 +532,8 @@ export default function MapComponent() {
           >
             <div className="w-64 p-0.5">
               <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-emerald-300">
-                AI growth area · {selectedGrowthArea.score}/100
+                AI growth area · {selectedGrowthArea.score}/100 ·{" "}
+                {selectedGrowthArea.band}
               </p>
               <h3 className="mt-1 text-sm font-semibold leading-5 text-white">
                 {selectedGrowthArea.name}

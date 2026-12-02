@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import type { AnalyzeResponse, GrowthArea } from "@/app/lib/analysis-types";
+import {
+  scoreBand,
+  scoreBandDescription,
+  type AnalysisSummary,
+  type AnalyzeResponse,
+  type GrowthArea,
+} from "@/app/lib/analysis-types";
 
 export const maxDuration = 60;
 
@@ -19,19 +25,22 @@ type CacheEntry<T> = {
 
 type ParsedModelOutput = {
   analysis: string;
+  summary: Record<string, unknown> | null;
+  narrative: Record<string, unknown> | null;
   areas: unknown[];
 };
 
 const ANALYSIS_CACHE_TTL_MS = 10 * 60 * 1000;
 const CANDIDATE_CACHE_TTL_MS = 10 * 60 * 1000;
-const MAX_GROWTH_AREAS = 4;
+const MAX_GROWTH_AREAS = 3;
 const MAX_CANDIDATE_DISTANCE_KM = 4;
-const MAX_GROWTH_AREA_DISTANCE_KM = 8;
+const MAX_GROWTH_AREA_DISTANCE_KM = 6;
 const MIN_GROWTH_AREA_DISTANCE_KM = 0.15;
 const CANDIDATE_FETCH_BUDGET_MS = 6_000;
 const NOMINATIM_MIN_INTERVAL_MS = 1_100;
 const NOMINATIM_TIMEOUT_MS = 4_000;
-const LLM_TIMEOUT_MS = 52_000;
+const LLM_TIMEOUT_MS = 55_000;
+const SUMMARY_TIMEOUT_MS = 12_000;
 const NOMINATIM_USER_AGENT =
   "JewelCafeOutletExplorer/1.0 (internal outlet analysis)";
 const NOMINATIM_SEARCH_ENDPOINT =
@@ -39,6 +48,55 @@ const NOMINATIM_SEARCH_ENDPOINT =
 
 const analysisCache = new Map<string, CacheEntry<AnalyzeResponse>>();
 const candidateCache = new Map<string, CacheEntry<Candidate[]>>();
+
+type AiProvider = {
+  provider: "deepseek" | "omlx";
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  jsonMode: boolean;
+};
+
+function resolveAiProvider(): AiProvider | null {
+  const preference = (process.env.AI_PROVIDER || "").toLowerCase();
+  const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim();
+
+  if (preference !== "omlx" && deepseekKey) {
+    const model = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-chat";
+    return {
+      provider: "deepseek",
+      apiUrl: (
+        process.env.DEEPSEEK_API_URL?.trim() || "https://api.deepseek.com"
+      ).replace(/\/+$/, ""),
+      apiKey: deepseekKey,
+      model,
+      jsonMode: !/reasoner/i.test(model),
+    };
+  }
+
+  if (preference === "deepseek" && !deepseekKey) {
+    console.warn(
+      "[analyze] DEEPSEEK_API_KEY is not set; using the OMLX fallback.",
+    );
+  }
+
+  const omlxUrl = process.env.OMLX_API_URL?.trim();
+  const omlxModel = (
+    process.env.OMLX_ANALYZE_MODEL || process.env.OMLX_MODEL
+  )?.trim();
+
+  if (omlxUrl && omlxModel) {
+    return {
+      provider: "omlx",
+      apiUrl: omlxUrl.replace(/\/+$/, ""),
+      apiKey: process.env.OMLX_API_KEY?.trim() || "",
+      model: omlxModel,
+      jsonMode: false,
+    };
+  }
+
+  return null;
+}
 
 let lastNominatimRequestAt = 0;
 
@@ -125,16 +183,21 @@ function writeCache<T>(
   });
 }
 
-function candidateCategory(category: string, type: string): string {
-  if (category === "shop" && type === "mall") return "Shopping mall";
-  if (category === "railway") return "Transit hub";
-  if (category === "tourism") return "Landmark";
-  if (category === "office" || (category === "building" && type === "office")) {
-    return "Office building";
+function candidateCategory(category: string, type: string): string | null {
+  if (category === "shop" && (type === "mall" || type === "department_store")) {
+    return "Shopping mall";
   }
-  if (category === "place") return "Neighbourhood";
 
-  return "Anchor";
+  if (category === "office") return "Office building";
+
+  if (category === "building") {
+    if (type === "office") return "Office building";
+    if (["commercial", "retail", "yes"].includes(type)) {
+      return "Commercial building";
+    }
+  }
+
+  return null;
 }
 
 async function fetchNominatimCandidates(
@@ -149,12 +212,12 @@ async function fetchNominatimCandidates(
   if (wait > 0) await sleep(wait);
   lastNominatimRequestAt = Date.now();
 
-  const delta = 0.035;
+  const delta = 0.04;
   const params = new URLSearchParams({
     q: query,
     format: "jsonv2",
     addressdetails: "1",
-    limit: "12",
+    limit: "20",
     viewbox: `${(lng - delta).toFixed(6)},${(lat + delta).toFixed(6)},${(lng + delta).toFixed(6)},${(lat - delta).toFixed(6)}`,
     bounded: "1",
     "accept-language": "en",
@@ -205,6 +268,8 @@ async function fetchNominatimCandidates(
       asString(item.type),
     );
 
+    if (!category) continue;
+
     const osmId =
       asString(item.osm_id) || `${itemLat.toFixed(5)},${itemLng.toFixed(5)}`;
 
@@ -231,7 +296,9 @@ async function fetchNearbyCandidates(
 
   const candidates: Candidate[] = [];
 
-  for (const query of ["shopping mall", "museum", "railway station"]) {
+  // Mall + two common Malaysian commercial-building terms. This intentionally
+  // excludes transit hubs, museums, and tourist landmarks.
+  for (const query of ["mall", "menara", "wisma"]) {
     try {
       candidates.push(...(await fetchNominatimCandidates(query, lat, lng)));
     } catch (error) {
@@ -262,11 +329,11 @@ async function fetchNearbyCandidates(
 
 function candidatePrompt(candidates: Candidate[]): string {
   if (candidates.length === 0) {
-    return "No OpenStreetMap candidate anchors were available. Suggest real, well-known nearby areas from your local knowledge.";
+    return "No OpenStreetMap commercial anchors were available. Suggest real, well-known nearby shopping malls, office buildings, or commercial buildings from local knowledge. Do not suggest transit hubs, stations, museums, or tourist landmarks.";
   }
 
   return [
-    "Nearby OpenStreetMap anchors:",
+    "Nearby OpenStreetMap commercial anchors (use these where relevant):",
     ...candidates.map(
       (candidate) =>
         `- ${candidate.name} | ${candidate.category} | ${candidate.distance_km} km away | ${candidate.lat}, ${candidate.lng}`,
@@ -296,6 +363,8 @@ function parseModelOutput(raw: string): ParsedModelOutput {
 
       return {
         analysis: asString(parsed.analysis),
+        summary: isObject(parsed.summary) ? parsed.summary : null,
+        narrative: isObject(parsed.narrative) ? parsed.narrative : null,
         areas: Array.isArray(parsed.growth_areas)
           ? parsed.growth_areas
           : [],
@@ -305,7 +374,12 @@ function parseModelOutput(raw: string): ParsedModelOutput {
     }
   }
 
-  return { analysis: raw, areas: [] };
+  return {
+    analysis: raw,
+    summary: null,
+    narrative: null,
+    areas: [],
+  };
 }
 
 function normalizeGrowthAreas(
@@ -337,12 +411,7 @@ function normalizeGrowthAreas(
       );
     });
 
-    // A transit stop often shares its name with the mall or museum next to
-    // it. Prefer the non-transit anchor when the LLM names that place.
-    const matchedCandidate =
-      nameMatches.find((candidate) => candidate.category !== "Transit hub") ??
-      nameMatches[0];
-
+    const matchedCandidate = nameMatches[0];
     const areaLat = matchedCandidate?.lat ?? rawLat;
     const areaLng = matchedCandidate?.lng ?? rawLng;
     const distance = haversineKm(lat, lng, areaLat, areaLng);
@@ -351,6 +420,16 @@ function normalizeGrowthAreas(
       distance > MAX_GROWTH_AREA_DISTANCE_KM ||
       distance < MIN_GROWTH_AREA_DISTANCE_KM
     ) {
+      continue;
+    }
+
+    const category =
+      matchedCandidate?.category ??
+      (asString(raw.category) || "Commercial building");
+    const excludedPattern =
+      /\b(station|railway|mrt|lrt|monorail|transit|terminal|bus stop|sentral|museum|gallery)\b/i;
+
+    if (excludedPattern.test(name) || excludedPattern.test(category)) {
       continue;
     }
 
@@ -366,10 +445,9 @@ function normalizeGrowthAreas(
       name: matchedCandidate?.name ?? name,
       lat: areaLat,
       lng: areaLng,
-      category:
-        matchedCandidate?.category ??
-        (asString(raw.category) || "Neighbourhood"),
+      category,
       score,
+      band: scoreBand(score),
       rationale:
         asString(raw.rationale) ||
         "Nearby area with potential for additional outlet foot traffic and appraisal demand.",
@@ -399,12 +477,48 @@ function fallbackGrowthAreas(candidates: Candidate[]): GrowthArea[] {
     lat: candidate.lat,
     lng: candidate.lng,
     category: candidate.category,
-    score: candidate.category === "Shopping mall" ? 78 : 72,
-    rationale: `Nearby ${candidate.category.toLowerCase()} anchor identified from OpenStreetMap. Validate foot traffic, competition, and rent before committing.`,
+    score: candidate.category === "Shopping mall" ? 78 : 70,
+    band: scoreBand(candidate.category === "Shopping mall" ? 78 : 70),
+    rationale: `Nearby ${candidate.category.toLowerCase()} anchor identified from OpenStreetMap. Validate shopper/item fit, competition, footfall, and rent before committing.`,
     growth_driver: "OSM growth anchor",
     distance_km: candidate.distance_km,
     source: "osm",
   }));
+}
+
+function ensureGrowthAreaCount(
+  areas: GrowthArea[],
+  candidates: Candidate[],
+): GrowthArea[] {
+  if (areas.length >= 3) return areas.slice(0, 3);
+
+  const result = [...areas];
+  const names = new Set(result.map((area) => normalizeName(area.name)));
+
+  for (const candidate of candidates) {
+    if (result.length >= 3) break;
+
+    const nameKey = normalizeName(candidate.name);
+    if (names.has(nameKey)) continue;
+
+    const score = candidate.category === "Shopping mall" ? 62 : 58;
+    result.push({
+      id: candidate.id,
+      name: candidate.name,
+      lat: candidate.lat,
+      lng: candidate.lng,
+      category: candidate.category,
+      score,
+      band: scoreBand(score),
+      rationale: `Nearby ${candidate.category.toLowerCase()} identified from OpenStreetMap; validate shopper/item fit, competition, and rent on site.`,
+      growth_driver: "OSM commercial anchor",
+      distance_km: candidate.distance_km,
+      source: "osm",
+    });
+    names.add(nameKey);
+  }
+
+  return result.sort((a, b) => b.score - a.score).slice(0, 3);
 }
 
 async function fetchWithBudget(
@@ -417,6 +531,214 @@ async function fetchWithBudget(
       setTimeout(() => resolve([]), CANDIDATE_FETCH_BUDGET_MS);
     }),
   ]);
+}
+
+function formatAskingRent(rent: string): string {
+  if (rent === "not provided") return "Not provided";
+  const numeric = Number(rent.replace(/[^\d.]/g, ""));
+  const amount = /^rm\b/i.test(rent)
+    ? rent
+    : Number.isFinite(numeric) && numeric > 0
+      ? `RM ${numeric.toLocaleString("en-MY")}`
+      : `RM ${rent}`;
+  return `${amount}${/\b(month|monthly|mo|\/m)\b/i.test(amount) ? "" : " / month"} (provided)`;
+}
+
+function normalizeSummary({
+  raw,
+  rent,
+  footfall,
+  areas,
+}: {
+  raw: Record<string, unknown> | null;
+  rent: string;
+  footfall: string;
+  areas: GrowthArea[];
+}): AnalysisSummary {
+  const rawScore = Number(raw?.score);
+  const fallbackScore =
+    areas.length > 0
+      ? Math.round(
+          areas.reduce((total, area) => total + area.score, 0) / areas.length,
+        )
+      : 70;
+  const score = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(Number.isFinite(rawScore) ? rawScore : fallbackScore),
+    ),
+  );
+  const band = scoreBand(score);
+  const estimatedRent =
+    asString(raw?.estimated_rent_range) ||
+    "AI estimate unavailable — obtain a local leasing quote for this property type.";
+  const askingRent =
+    rent !== "not provided"
+      ? formatAskingRent(rent)
+      : asString(raw?.asking_rent) || "Not provided";
+  const rentComparison =
+    asString(raw?.rent_comparison) ||
+    (rent !== "not provided"
+      ? "Compare the asking rent with the estimated range above and validate the quote on site."
+      : "No asking rent was provided; the estimated range above is an AI estimate.");
+  const footfallEstimate =
+    asString(raw?.footfall_estimate) ||
+    (footfall !== "not provided"
+      ? `${footfall} people/day provided; validate with on-site shopper counts.`
+      : "AI estimate unavailable — use on-site shopper counts.");
+
+  return {
+    score,
+    band,
+    estimated_rent_range: estimatedRent,
+    asking_rent: askingRent,
+    rent_comparison: rentComparison,
+    footfall_estimate: footfallEstimate,
+  };
+}
+
+async function fetchSummaryFallback({
+  area,
+  rent,
+  footfall,
+  competitors,
+  ai,
+}: {
+  area: string;
+  rent: string;
+  footfall: string;
+  competitors: string;
+  ai: AiProvider;
+}): Promise<Record<string, unknown> | null> {
+  const prompt = `Estimate the missing rent and footfall benchmarks for a Jewel Cafe outlet (buying pre-owned gold, jewellery, luxury watches, and designer bags) at:
+- Area: ${area}
+- Asking rent: ${rent === "not provided" ? "not provided" : formatAskingRent(rent)}
+- User footfall: ${footfall === "not provided" ? "not provided" : `${footfall} people/day`}
+- Competitor context: ${competitors}
+
+Return ONLY valid JSON with this shape:
+{
+  "summary": {
+    "estimated_rent_range": "RM 12,000–18,000 / month (AI estimate; verify with leasing)",
+    "rent_comparison": "Roughly in line / moderately above / well above typical local estimates, and why.",
+    "footfall_estimate": "6,000–9,000 shoppers/day (AI estimate; state the basis)."
+  }
+}
+
+Give a total monthly rent range first, not only a psf rate. Be honest and concise.`;
+
+  try {
+    const response = await fetch(`${ai.apiUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ai.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: ai.model,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a precise retail leasing analyst. Return valid JSON only.",
+          },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.2,
+        max_tokens: 420,
+        ...(ai.provider === "deepseek"
+          ? ai.jsonMode
+            ? { response_format: { type: "json_object" } }
+            : {}
+          : { enable_thinking: false }),
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(SUMMARY_TIMEOUT_MS),
+    });
+
+    if (!response.ok) return null;
+
+    const data: unknown = await response.json();
+    let content = "";
+
+    if (isObject(data) && Array.isArray(data.choices)) {
+      const first = data.choices[0];
+      if (isObject(first) && isObject(first.message)) {
+        content = asString(first.message.content);
+      }
+    }
+
+    if (!content) return null;
+    return parseModelOutput(content).summary;
+  } catch {
+    return null;
+  }
+}
+
+function buildNarrative({
+  narrative,
+  summary,
+  areas,
+  area,
+}: {
+  narrative: Record<string, unknown> | null;
+  summary: AnalysisSummary;
+  areas: GrowthArea[];
+  area: string;
+}): string {
+  const fallbackGrowth =
+    areas.length > 0
+      ? areas
+          .map(
+            (growthArea) =>
+              `${growthArea.name} (${growthArea.score}/100, ${growthArea.band}): ${growthArea.rationale}`,
+          )
+          .join(" ")
+      : "No nearby commercial anchors were available; validate the surrounding retail cluster on site.";
+
+  const locationProfile =
+    asString(narrative?.location_profile) ||
+    `${area} is the selected site. The assessment considers shopper profile, anchor draw, and the surrounding commercial cluster for a pre-owned gold, jewellery, watch, and branded-bag outlet.`;
+  const growthPotential =
+    asString(narrative?.growth_potential) || fallbackGrowth;
+  const keyRisks =
+    asString(narrative?.key_risks) ||
+    `${summary.rent_comparison} Competition, shopper/item fit, and negotiation room should be validated on site before committing.`;
+  const finalVerdict =
+    asString(narrative?.final_verdict) ||
+    `${summary.score}/100 — ${summary.band}. ${scoreBandDescription(summary.band)}`;
+
+  return [
+    "## Location Profile",
+    locationProfile,
+    "",
+    "## Growth Potential",
+    growthPotential,
+    "",
+    "## Key Risks",
+    keyRisks,
+    "",
+    "## Final Verdict",
+    finalVerdict,
+  ].join("\n");
+}
+
+function summaryMarkdown(summary: AnalysisSummary): string {
+  return [
+    "## Score Rating",
+    `**${summary.score}/100 — ${summary.band}.** ${scoreBandDescription(summary.band)}`,
+    "",
+    "## Estimated Rent",
+    summary.estimated_rent_range,
+    "",
+    "## Asking Rent",
+    summary.asking_rent,
+    summary.rent_comparison,
+    "",
+    "## Customer Count Estimation (Footfall)",
+    summary.footfall_estimate,
+  ].join("\n");
 }
 
 export async function POST(req: Request) {
@@ -450,6 +772,7 @@ export async function POST(req: Request) {
       Math.abs(lng) <= 180;
 
     const cacheKey = JSON.stringify({
+      version: 3,
       area,
       lat: hasCoordinates ? lat.toFixed(5) : "",
       lng: hasCoordinates ? lng.toFixed(5) : "",
@@ -476,63 +799,93 @@ export async function POST(req: Request) {
 
     const rentLine =
       rent !== "not provided"
-        ? `RM ${rent}/month (user estimated or asking rent)`
-        : "not provided — provide a rough estimated monthly RM range for this area/property type and explicitly label it as an AI estimate";
+        ? formatAskingRent(rent)
+        : "not provided — give a rough AI-estimated monthly RM range for this area/property type, explicitly labeled as an AI estimate";
 
-    const prompt = `Act as an expert commercial outlet/retail analyst for Jewel Cafe, a second-hand buying and recycling specialty chain that appraises and purchases pre-owned valuables—such as gold, jewelry, luxury watches, and designer bags—for instant cash or bank transfer currently operating in Malaysia.
+    const prompt = `Act as an expert retail location analyst for Jewel Cafe, a Malaysian chain that buys pre-owned gold, jewellery, luxury watches, and designer bags for instant cash or bank transfer.
 
-Evaluate this potential new outlet for on-the-ground scouting:
+Evaluate the selected site for a new outlet:
 - Location/Building Name: ${area}
 - Coordinates: ${hasCoordinates ? `${lat}, ${lng}` : "not provided"}
 - Foot Traffic / Day: ${footfallLine}
-- Monthly Rent (RM): ${rentLine}
-- Shopper & Item Fit: Evaluate typical mall/area visitors, likely item categories they bring (gold, jewelry, luxury watches, designer bags/valuables), and customer movements across Chinese, Malay, Indian, and other local groups
-- Local Market & Competitor Presence: ${competitors} (assess surrounding retail/market activity and nearby pawn/gold/second-hand/resale competition)
+- Monthly Asking Rent: ${rentLine}
+- Shopper & Item Fit: assess typical mall/area visitors, the valuables they are likely to bring (gold, jewellery, luxury watches, designer bags), and movement across Chinese, Malay, Indian, and other local groups.
+- Local Market & Competitor Presence: ${competitors}; assess nearby pawn, gold, jewellery, watch, and branded-resale competition.
 
 ${candidatePrompt(candidates)}
 
 Return ONLY a valid JSON object (no markdown fences and no text before or after it) with this exact shape:
 {
-  "analysis": "A concise Markdown report under 600 words using separate Markdown headings: ## Location Profile, ## Growth Potential, ## Key Risks, ## Final Verdict.",
+  "summary": {
+    "score": 0,
+    "estimated_rent_range": "RM 12,000–18,000 / month (AI estimate; verify with leasing)",
+    "asking_rent": "RM 18,000 / month (provided) or Not provided",
+    "rent_comparison": "Roughly in line / moderately above / well above the estimated local range, and the cost-pressure implication.",
+    "footfall_estimate": "6,000–9,000 shoppers/day (AI estimate; state the basis)."
+  },
+  "narrative": {
+    "location_profile": "1 sentence on the site, shopper profile, and item fit.",
+    "growth_potential": "2 sentences on nearby demand drivers and the strongest areas.",
+    "key_risks": "1 sentence including rent pressure and competition.",
+    "final_verdict": "1 sentence with the band and the main condition for proceeding."
+  },
   "growth_areas": [
     {
-      "name": "Real nearby neighbourhood or anchor name",
+      "name": "Real nearby shopping mall, office building, or commercial building",
       "lat": 3.123456,
       "lng": 101.123456,
       "score": 0,
-      "category": "Shopping mall",
-      "rationale": "Two sentences explaining why this nearby area has growth potential for a Jewel Cafe outlet.",
-      "growth_driver": "Short 2-4 word label"
+      "category": "Shopping mall | Office building | Commercial building",
+      "rationale": "One sentence on shopper/item fit, anchor draw, competition, and rent."
     }
   ]
 }
 
-Rules:
-- Provide 3 or 4 growth areas.
-- Every area must be within 6 km of the selected site.
-- Prefer the provided OpenStreetMap anchors when they are relevant.
-- Do not invent coordinates far from the selected site.
+Score bands (0–100), applied honestly without inflation:
+- 80–100 Strong: strong market activity, clear fit for gold/jewellery/watch/branded-bag sellers, convenient access/anchor draw, and rent that is reasonable versus the estimated market range.
+- 65–79 Secondary: solid secondary potential, or moderate competition/rent trade-offs that need on-site validation.
+- Below 65 Weak: weak shopper/item fit, heavy competition, or rent that looks high relative to the local market.
+The summary.score is the overall rating for the selected site. Score every growth area with the same bands.
+
+Rent comparison rule:
+- If an asking rent is provided, state a rough estimated market range for that area/property type, compare the asking rent (roughly in line, moderately above, or well above typical estimates), and factor the cost pressure into summary.score and ## Key Risks.
+- If no asking rent is provided, give a rough estimated range explicitly labeled as an AI estimate.
+- Always state both the estimated rent range and the asking-rent status.
+
+Customer count estimation:
+- Give a daily shopper footfall range and state the basis (anchors, mall type, day-of-week, tourism, office population).
+- If the user provided footfall, reconcile it with your own range rather than ignoring it.
+
+Growth area rules:
+- Provide exactly 3 real nearby areas within 6 km of the selected site.
+- Use only shopping malls, office buildings, commercial buildings, or dense retail/commercial buildings. Never include transit hubs, stations, museums, or tourist landmarks.
+- Prefer the provided OpenStreetMap anchors when relevant; do not invent coordinates far from the selected site.
+- Each rationale must cover shopper/item fit for gold, jewellery, watches, and branded bags, plus access/anchor draw, competition, and rent.
 - score must be a number between 0 and 100, not a string.
-- Whenever foot traffic or monthly rent is not provided, give a rough estimated range and explicitly label it as an AI estimate to be verified on site or with leasing.
-- Cover shopper profile, item fit (gold, jewelry, watches, designer bags), and customer movement across Chinese, Malay, Indian, or other groups, plus local market conditions.
-- Keep the analysis concise so the response is fast.`;
+- Keep the total narrative under 120 words; one sentence per field. Do not put Markdown headings inside the narrative fields.`;
 
-    const apiUrl = process.env.OMLX_API_URL;
-    const apiKey = process.env.OMLX_API_KEY;
-    const model = process.env.OMLX_MODEL;
+    const ai = resolveAiProvider();
 
-    if (!apiUrl || !model) {
-      throw new Error("The AI service is not configured.");
+    if (!ai) {
+      return NextResponse.json(
+        {
+          error:
+            "DeepSeek is not configured. Add DEEPSEEK_API_KEY to .env, or configure the OMLX fallback.",
+        },
+        { status: 503 },
+      );
     }
 
-    const response = await fetch(`${apiUrl}/chat/completions`, {
+    console.log(`[analyze] provider=${ai.provider} model=${ai.model}`);
+
+    const response = await fetch(`${ai.apiUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey ?? ""}`,
+        Authorization: `Bearer ${ai.apiKey}`,
       },
       body: JSON.stringify({
-        model,
+        model: ai.model,
         messages: [
           {
             role: "system",
@@ -541,9 +894,13 @@ Rules:
           },
           { role: "user", content: prompt },
         ],
-        temperature: 0.35,
-        max_tokens: 1600,
-        thinking: { type: "disabled" },
+        temperature: 0.2,
+        max_tokens: 900,
+        ...(ai.provider === "deepseek"
+          ? ai.jsonMode
+            ? { response_format: { type: "json_object" } }
+            : {}
+          : { enable_thinking: false }),
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
@@ -559,11 +916,28 @@ Rules:
     const aiData: unknown = await response.json();
     let content = "";
 
+    let finishReason = "";
     if (isObject(aiData) && Array.isArray(aiData.choices)) {
       const first = aiData.choices[0];
-      if (isObject(first) && isObject(first.message)) {
-        content = asString(first.message.content);
+      if (isObject(first)) {
+        finishReason = asString(first.finish_reason);
+        if (isObject(first.message)) {
+          content = asString(first.message.content);
+        }
       }
+    }
+
+    if (process.env.NODE_ENV !== "production") {
+      console.log(
+        "[analyze] finish",
+        finishReason,
+        "chars",
+        content.length,
+        "usage",
+        JSON.stringify(isObject(aiData) ? aiData.usage ?? null : null),
+        "head",
+        content.slice(0, 500),
+      );
     }
 
     if (!content) {
@@ -578,24 +952,62 @@ Rules:
       hasCoordinates ? lng : 0,
     );
 
-    const growthAreas =
+    const growthAreas = ensureGrowthAreaCount(
       normalizedAreas.length > 0
         ? normalizedAreas
-        : fallbackGrowthAreas(candidates);
+        : fallbackGrowthAreas(candidates),
+      candidates,
+    );
 
-    const analysis =
+    let rawSummary = parsed.summary;
+    const summaryIsIncomplete =
+      !rawSummary ||
+      !asString(rawSummary.estimated_rent_range) ||
+      !asString(rawSummary.footfall_estimate);
+
+    if (summaryIsIncomplete) {
+      const fallbackSummary = await fetchSummaryFallback({
+        area,
+        rent,
+        footfall,
+        competitors,
+        ai,
+      });
+
+      if (fallbackSummary) {
+        rawSummary = { ...(rawSummary ?? {}), ...fallbackSummary };
+      }
+    }
+
+    const summary = normalizeSummary({
+      raw: rawSummary,
+      rent,
+      footfall,
+      areas: growthAreas,
+    });
+    const narrative =
       parsed.analysis ||
-      "The AI analyst returned nearby growth areas without a written report.";
+      buildNarrative({
+        narrative: parsed.narrative,
+        summary,
+        areas: growthAreas,
+        area,
+      });
+    const analysis = `${summaryMarkdown(summary)}\n\n${narrative}`.trim();
 
     const result: AnalyzeResponse = {
       analysis,
+      summary,
       growth_areas: growthAreas,
     };
 
     writeCache(analysisCache, cacheKey, result, ANALYSIS_CACHE_TTL_MS);
 
     return NextResponse.json(result, {
-      headers: { "X-Analysis-Cache": "MISS" },
+      headers: {
+        "X-Analysis-Cache": "MISS",
+        "X-AI-Provider": ai.provider,
+      },
     });
   } catch (error) {
     const message = formatError(error);

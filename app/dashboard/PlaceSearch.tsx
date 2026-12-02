@@ -342,7 +342,7 @@ export default function PlaceSearch({
             }
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Search malls, offices, landmarks..."
+          placeholder="Search malls, offices, buildings..."
           role="combobox"
           aria-label="Search for a place"
           aria-autocomplete="list"
@@ -412,7 +412,7 @@ export default function PlaceSearch({
                 No places found
               </p>
               <p className="mx-auto mt-1 max-w-xs text-xs leading-5 text-slate-500">
-                Try the full name, a nearby landmark, or the street address.
+                Try the full name, a nearby building, or the street address.
                 Example: “Suria KLCC” or “Menara Maybank”.
               </p>
             </div>

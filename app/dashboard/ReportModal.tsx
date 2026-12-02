@@ -9,7 +9,7 @@ import {
   MapPinIcon,
   SparklesIcon,
 } from "../components/icons";
-import type { GrowthArea } from "@/app/lib/analysis-types";
+import type { AnalysisSummary, GrowthArea } from "@/app/lib/analysis-types";
 
 type ReportModalProps = {
   areaName: string;
@@ -34,7 +34,60 @@ function isGrowthArea(value: unknown): value is GrowthArea {
     Number.isFinite(Number(value.lat)) &&
     Number.isFinite(Number(value.lng)) &&
     Number.isFinite(Number(value.score)) &&
-    typeof value.rationale === "string"
+    typeof value.rationale === "string" &&
+    (value.band === "Strong" ||
+      value.band === "Secondary" ||
+      value.band === "Weak")
+  );
+}
+
+function isSummary(value: unknown): value is AnalysisSummary {
+  if (!isObject(value)) return false;
+
+  return (
+    Number.isFinite(Number(value.score)) &&
+    (value.band === "Strong" ||
+      value.band === "Secondary" ||
+      value.band === "Weak") &&
+    typeof value.estimated_rent_range === "string" &&
+    typeof value.asking_rent === "string" &&
+    typeof value.rent_comparison === "string" &&
+    typeof value.footfall_estimate === "string"
+  );
+}
+
+function SummaryMetric({
+  label,
+  value,
+  hint,
+  tone = "slate",
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: "emerald" | "amber" | "slate";
+}) {
+  const toneClass =
+    tone === "emerald"
+      ? "border-emerald-400/20 bg-emerald-400/[0.06] text-emerald-200"
+      : tone === "amber"
+        ? "border-amber-400/20 bg-amber-400/[0.06] text-amber-200"
+        : "border-white/[0.08] bg-white/[0.03] text-slate-200";
+
+  return (
+    <div className={`rounded-xl border p-2.5 ${toneClass}`}>
+      <p className="text-[9px] font-semibold uppercase tracking-[0.12em] opacity-60">
+        {label}
+      </p>
+      <p className="mt-1 line-clamp-3 text-[11px] font-medium leading-4">
+        {value}
+      </p>
+      {hint ? (
+        <p className="mt-1 text-[9px] uppercase tracking-[0.08em] opacity-60">
+          {hint}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -64,6 +117,7 @@ export default function ReportModal({
   const [rent, setRent] = useState("");
   const [competitors, setCompetitors] = useState("Low (0-1 stores)");
   const [aiAnalysis, setAiAnalysis] = useState("");
+  const [summary, setSummary] = useState<AnalysisSummary | null>(null);
   const [growthAreas, setGrowthAreas] = useState<GrowthArea[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState("");
@@ -89,6 +143,7 @@ export default function ReportModal({
 
     setIsAnalyzing(true);
     setAiAnalysis("");
+    setSummary(null);
     setGrowthAreas([]);
     onGrowthAreas([]);
     setError("");
@@ -126,6 +181,10 @@ export default function ReportModal({
         isObject(payload) && Array.isArray(payload.growth_areas)
           ? (payload.growth_areas as unknown[]).filter(isGrowthArea)
           : [];
+      const nextSummary =
+        isObject(payload) && isSummary(payload.summary)
+          ? payload.summary
+          : null;
 
       if (!analysis && areas.length === 0) {
         throw new Error("The AI service returned an empty response.");
@@ -135,6 +194,7 @@ export default function ReportModal({
         analysis ||
           "Nearby growth areas were identified from the selected location.",
       );
+      setSummary(nextSummary);
       setGrowthAreas(areas);
       onGrowthAreas(areas);
     } catch (requestError) {
@@ -325,6 +385,45 @@ export default function ReportModal({
               </div>
             ) : growthAreas.length > 0 || aiAnalysis ? (
               <>
+                {summary && (
+                  <div className="mb-4 space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <SummaryMetric
+                        label="Score rating"
+                        value={`${summary.score}/100`}
+                        hint={summary.band}
+                        tone={
+                          summary.band === "Strong"
+                            ? "emerald"
+                            : summary.band === "Secondary"
+                              ? "amber"
+                              : "slate"
+                        }
+                      />
+                      <SummaryMetric
+                        label="Estimated rent"
+                        value={summary.estimated_rent_range}
+                      />
+                      <SummaryMetric
+                        label="Asking rent"
+                        value={summary.asking_rent}
+                      />
+                      <SummaryMetric
+                        label="Customer count (footfall)"
+                        value={summary.footfall_estimate}
+                      />
+                    </div>
+                    <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5">
+                      <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+                        Rent comparison
+                      </p>
+                      <p className="mt-1 text-[11px] leading-4 text-slate-400">
+                        {summary.rent_comparison}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {growthAreas.length > 0 && (
                   <div className="mb-4 rounded-xl border border-emerald-400/15 bg-emerald-400/[0.04] p-3">
                     <div className="flex items-start justify-between gap-3">
@@ -366,6 +465,11 @@ export default function ReportModal({
                               </span>
                               <span className="text-[9px] font-medium uppercase tracking-[0.08em] text-slate-500">
                                 {area.category}
+                              </span>
+                              <span
+                                className={`rounded border px-1 py-0.5 text-[8px] font-semibold uppercase tracking-[0.06em] ${scoreBadgeClass(area.score)}`}
+                              >
+                                {area.band}
                               </span>
                             </span>
                             <span className="mt-1 line-clamp-2 block text-[11px] leading-4 text-slate-500">
