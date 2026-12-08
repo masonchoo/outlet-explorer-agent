@@ -104,7 +104,7 @@ function secondaryAddress(result: GeocodeResult): string {
   const withoutName =
     parts[0]?.toLowerCase() === normalizedName ? parts.slice(1) : parts;
 
-  return withoutName.join(", ") || "OpenStreetMap place";
+  return withoutName.join(", ") || "Map place";
 }
 
 export default function PlaceSearch({

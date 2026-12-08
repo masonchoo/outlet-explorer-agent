@@ -1,9 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDownIcon, LogoutIcon, ShieldIcon } from "./icons";
+import {
+  BookmarkIcon,
+  ChevronDownIcon,
+  LogoutIcon,
+  MoonIcon,
+  ShieldIcon,
+  SunIcon,
+} from "./icons";
+import { useTheme } from "./ThemeProvider";
 
 type UserMenuProps = {
   email?: string | null;
@@ -35,6 +44,7 @@ export default function UserMenu({ email, name }: UserMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const { theme, toggleTheme } = useTheme();
 
   const displayName = getDisplayName(name, email);
   const initials = getInitials(displayName);
@@ -138,6 +148,32 @@ export default function UserMenu({ email, name }: UserMenuProps) {
           </div>
 
           <div className="p-1.5">
+            <Link
+              href="/reports"
+              role="menuitem"
+              onClick={() => setIsOpen(false)}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition-colors hover:bg-white/[0.06]"
+            >
+              <BookmarkIcon className="h-4 w-4 shrink-0 text-indigo-300" />
+              Saved reports
+            </Link>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={toggleTheme}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition-colors hover:bg-white/[0.06]"
+            >
+              {theme === "dark" ? (
+                <SunIcon className="h-4 w-4 shrink-0 text-amber-300" />
+              ) : (
+                <MoonIcon className="h-4 w-4 shrink-0 text-indigo-300" />
+              )}
+              {theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            </button>
+
+            <div className="my-1 border-t border-white/[0.08]" />
+
             <button
               type="button"
               role="menuitem"

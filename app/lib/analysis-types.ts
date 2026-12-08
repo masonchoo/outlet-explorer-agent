@@ -45,3 +45,17 @@ export function scoreBandDescription(band: ScoreBand): string {
       return "Weak shopper or item fit, heavy competition, or rent that looks high relative to the local market.";
   }
 }
+
+export interface ReportInputs {
+  footfall: string;
+  rent: string;
+  competitors: string;
+}
+
+export interface CachedReport {
+  analysis: string;
+  summary: AnalysisSummary | null;
+  growthAreas: GrowthArea[];
+  inputs: ReportInputs;
+  savedReportId?: number;
+}

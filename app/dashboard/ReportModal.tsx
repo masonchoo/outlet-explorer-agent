@@ -1,15 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertIcon,
+  BookmarkIcon,
   CloseIcon,
   MapPinIcon,
   SparklesIcon,
 } from "../components/icons";
-import type { AnalysisSummary, GrowthArea } from "@/app/lib/analysis-types";
+import type {
+  AnalysisSummary,
+  CachedReport,
+  GrowthArea,
+  ReportInputs,
+} from "@/app/lib/analysis-types";
 
 type ReportModalProps = {
   areaName: string;
@@ -19,6 +26,8 @@ type ReportModalProps = {
   onGrowthAreas: (areas: GrowthArea[]) => void;
   onFocusArea: (area: GrowthArea) => void;
   onShowOnMap: () => void;
+  cachedReport?: CachedReport | null;
+  onReportGenerated?: (report: CachedReport) => void;
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -110,17 +119,35 @@ export default function ReportModal({
   onGrowthAreas,
   onFocusArea,
   onShowOnMap,
+  cachedReport = null,
+  onReportGenerated,
 }: ReportModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  const [footfall, setFootfall] = useState("");
-  const [rent, setRent] = useState("");
-  const [competitors, setCompetitors] = useState("Low (0-1 stores)");
-  const [aiAnalysis, setAiAnalysis] = useState("");
-  const [summary, setSummary] = useState<AnalysisSummary | null>(null);
-  const [growthAreas, setGrowthAreas] = useState<GrowthArea[]>([]);
+  const [footfall, setFootfall] = useState(
+    cachedReport?.inputs.footfall ?? "",
+  );
+  const [rent, setRent] = useState(cachedReport?.inputs.rent ?? "");
+  const [competitors, setCompetitors] = useState(
+    cachedReport?.inputs.competitors || "Low (0-1 stores)",
+  );
+  const [aiAnalysis, setAiAnalysis] = useState(cachedReport?.analysis ?? "");
+  const [summary, setSummary] = useState<AnalysisSummary | null>(
+    cachedReport?.summary ?? null,
+  );
+  const [growthAreas, setGrowthAreas] = useState<GrowthArea[]>(
+    cachedReport?.growthAreas ?? [],
+  );
+  const [reportInputs, setReportInputs] = useState<ReportInputs | null>(
+    cachedReport?.inputs ?? null,
+  );
+  const [savedId, setSavedId] = useState<number | null>(
+    cachedReport?.savedReportId ?? null,
+  );
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
+  const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -145,8 +172,17 @@ export default function ReportModal({
     setAiAnalysis("");
     setSummary(null);
     setGrowthAreas([]);
+    setReportInputs(null);
+    setSavedId(null);
+    setSaveError("");
     onGrowthAreas([]);
     setError("");
+
+    const inputs: ReportInputs = {
+      footfall: footfall.trim(),
+      rent: rent.trim(),
+      competitors,
+    };
 
     try {
       const response = await fetch("/api/analyze", {
@@ -156,9 +192,7 @@ export default function ReportModal({
           area: areaName,
           lat,
           lng,
-          footfall: footfall.trim(),
-          rent: rent.trim(),
-          competitors,
+          ...inputs,
         }),
       });
 
@@ -190,13 +224,21 @@ export default function ReportModal({
         throw new Error("The AI service returned an empty response.");
       }
 
-      setAiAnalysis(
+      const nextAnalysis =
         analysis ||
-          "Nearby growth areas were identified from the selected location.",
-      );
+        "Nearby growth areas were identified from the selected location.";
+
+      setAiAnalysis(nextAnalysis);
       setSummary(nextSummary);
       setGrowthAreas(areas);
+      setReportInputs(inputs);
       onGrowthAreas(areas);
+      onReportGenerated?.({
+        analysis: nextAnalysis,
+        summary: nextSummary,
+        growthAreas: areas,
+        inputs,
+      });
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -205,6 +247,73 @@ export default function ReportModal({
       );
     } finally {
       setIsAnalyzing(false);
+    }
+  }
+
+  async function handleSaveReport() {
+    if (!aiAnalysis || isSaving || savedId) return;
+
+    setIsSaving(true);
+    setSaveError("");
+
+    const inputs = reportInputs ?? {
+      footfall: footfall.trim(),
+      rent: rent.trim(),
+      competitors,
+    };
+
+    try {
+      const response = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          areaName,
+          lat,
+          lng,
+          ...inputs,
+          analysis: aiAnalysis,
+          summary,
+          growthAreas,
+        }),
+      });
+
+      const payload: unknown = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        const message =
+          isObject(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "Failed to save the report.";
+        throw new Error(message);
+      }
+
+      const nextSavedId =
+        isObject(payload) &&
+        isObject(payload.report) &&
+        Number.isFinite(Number(payload.report.id))
+          ? Number(payload.report.id)
+          : null;
+
+      if (!nextSavedId) {
+        throw new Error("The report was saved without an id.");
+      }
+
+      setSavedId(nextSavedId);
+      onReportGenerated?.({
+        analysis: aiAnalysis,
+        summary,
+        growthAreas,
+        inputs,
+        savedReportId: nextSavedId,
+      });
+    } catch (requestError) {
+      setSaveError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Failed to save the report.",
+      );
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -327,7 +436,7 @@ export default function ReportModal({
             ) : (
               <>
                 <SparklesIcon className="h-4 w-4" />
-                Run AI analysis
+                {aiAnalysis ? "Regenerate report" : "Run AI analysis"}
               </>
             )}
           </button>
@@ -344,19 +453,54 @@ export default function ReportModal({
           className="flex min-h-[300px] flex-1 flex-col overflow-hidden p-5 sm:p-6 md:max-w-[55%]"
           aria-busy={isAnalyzing}
         >
-          <div className="flex items-center justify-between border-b border-white/[0.08] pb-3 pr-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3 pr-8">
             <div className="flex items-center gap-2">
               <SparklesIcon className="h-4 w-4 text-indigo-300" />
               <h3 className="text-sm font-semibold text-slate-100">
                 AI analyst insights
               </h3>
             </div>
-            {(aiAnalysis || growthAreas.length > 0) && !isAnalyzing && (
-              <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-emerald-300">
-                Ready
-              </span>
-            )}
+
+            <div className="flex items-center gap-2">
+              {aiAnalysis && !isAnalyzing && (
+                savedId ? (
+                  <Link
+                    href={`/reports/${savedId}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.08em] text-emerald-300 transition hover:bg-emerald-400/15"
+                  >
+                    <BookmarkIcon className="h-3 w-3" />
+                    Saved
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSaveReport}
+                    disabled={isSaving}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.08em] text-indigo-200 transition hover:bg-indigo-500/20 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {isSaving ? (
+                      <span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-300/30 border-t-indigo-300" />
+                    ) : (
+                      <BookmarkIcon className="h-3 w-3" />
+                    )}
+                    {isSaving ? "Saving..." : "Save report"}
+                  </button>
+                )
+              )}
+
+              {(aiAnalysis || growthAreas.length > 0) && !isAnalyzing && (
+                <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-emerald-300">
+                  Ready
+                </span>
+              )}
+            </div>
           </div>
+
+          {saveError && (
+            <p className="mt-2 rounded-lg border border-rose-400/20 bg-rose-500/[0.06] px-3 py-2 text-[11px] text-rose-200">
+              {saveError}
+            </p>
+          )}
 
           <div className="custom-scrollbar mt-4 flex-1 overflow-y-auto pr-1">
             {isAnalyzing ? (

@@ -12,7 +12,7 @@ const DynamicMap = dynamic(() => import("./MapComponent"), {
           Booting map engine
         </p>
         <p className="mt-1 text-xs text-slate-500">
-          Loading dark vector tiles...
+          Loading vector tiles...
         </p>
       </div>
     </div>

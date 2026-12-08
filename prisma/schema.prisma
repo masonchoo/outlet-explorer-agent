@@ -7,10 +7,11 @@ datasource db {
 }
 
 model User {
-  id       Int      @id @default(autoincrement())
-  email    String   @unique
-  password String   // Hashed via bcrypt
-  name     String
+  id           Int           @id @default(autoincrement())
+  email        String        @unique
+  password     String        // Hashed via bcrypt
+  name         String
+  savedReports SavedReport[]
 }
 
 model OutletProfile {
@@ -29,4 +30,21 @@ model Report {
   factsObject Json     // API gathered data (population, transit)
   aiReport    String   @db.Text
   createdAt   DateTime @default(now())
+}
+model SavedReport {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  areaName    String
+  lat         Float
+  lng         Float
+  footfall    String?
+  rent        String?
+  competitors String?
+  analysis    String   @db.LongText
+  summary     Json?
+  growthAreas Json?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

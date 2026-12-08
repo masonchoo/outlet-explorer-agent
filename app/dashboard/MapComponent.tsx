@@ -9,15 +9,18 @@ import Map, {
 } from "@vis.gl/react-maplibre";
 import * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTheme } from "../components/ThemeProvider";
 import PlaceSearch from "./PlaceSearch";
 import ReportModal from "./ReportModal";
 import { CloseIcon, CrosshairIcon } from "../components/icons";
 import type { MapPoint } from "@/app/lib/map-types";
-import type { GrowthArea } from "@/app/lib/analysis-types";
+import type { CachedReport, GrowthArea } from "@/app/lib/analysis-types";
 
 const RESOLVING_LOCATION = "Fetching location data...";
-const MAP_STYLE =
+const DARK_MAP_STYLE =
   "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+const LIGHT_MAP_STYLE =
+  "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
 const TERRAIN_TILES = [
   "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
 ];
@@ -69,9 +72,120 @@ async function getAreaName(lat: number, lng: number) {
   }
 }
 
+function applyTerrain(map: maplibregl.Map) {
+  const isLight = document.documentElement.classList.contains("light");
+
+  if (!map.getSource("terrain-dem")) {
+    map.addSource("terrain-dem", {
+      type: "raster-dem",
+      tiles: TERRAIN_TILES,
+      tileSize: 256,
+      maxzoom: 15,
+      encoding: "terrarium",
+      attribution: TERRAIN_ATTRIBUTION,
+    });
+  }
+
+  if (!map.getSource("terrain-color-dem")) {
+    map.addSource("terrain-color-dem", {
+      type: "raster-dem",
+      tiles: TERRAIN_TILES,
+      tileSize: 256,
+      maxzoom: 15,
+      encoding: "terrarium",
+    });
+  }
+
+  const layers = map.getStyle().layers ?? [];
+  const beforeWater =
+    layers.find((layer) => layer.id === "water")?.id ??
+    layers.find((layer) => layer.type === "symbol")?.id;
+
+  if (!map.getLayer("terrain-color")) {
+    map.addLayer(
+      {
+        id: "terrain-color",
+        type: "color-relief",
+        source: "terrain-color-dem",
+        paint: {
+          "color-relief-opacity": isLight ? 0.5 : 0.62,
+          "color-relief-color": isLight
+            ? [
+                "interpolate",
+                ["linear"],
+                ["elevation"],
+                0,
+                "#eef7ee",
+                60,
+                "#dcebd7",
+                180,
+                "#c6dfbd",
+                350,
+                "#b9d4a6",
+                600,
+                "#d8d0a7",
+                1000,
+                "#e3d0b4",
+                1500,
+                "#d8c2b2",
+                2200,
+                "#f8fafc",
+              ]
+            : [
+                "interpolate",
+                ["linear"],
+                ["elevation"],
+                0,
+                "#081c15",
+                60,
+                "#123f2a",
+                180,
+                "#2f5d2a",
+                350,
+                "#6b7f2a",
+                600,
+                "#a8842c",
+                1000,
+                "#9a5b2a",
+                1500,
+                "#6b3f2a",
+                2200,
+                "#e2e8f0",
+              ],
+        },
+      } as unknown as Parameters<typeof map.addLayer>[0],
+      beforeWater,
+    );
+  }
+
+  if (!map.getLayer("terrain-hillshade")) {
+    map.addLayer(
+      {
+        id: "terrain-hillshade",
+        type: "hillshade",
+        source: "terrain-dem",
+        paint: {
+          "hillshade-exaggeration": isLight ? 0.2 : 0.32,
+          "hillshade-shadow-color": isLight ? "#94a3b8" : "#020617",
+          "hillshade-highlight-color": isLight ? "#ffffff" : "#94a3b8",
+          "hillshade-accent-color": isLight ? "#cbd5e1" : "#1e293b",
+        },
+      } as unknown as Parameters<typeof map.addLayer>[0],
+      beforeWater,
+    );
+  }
+
+  map.setTerrain({
+    source: "terrain-dem",
+    exaggeration: TERRAIN_EXAGGERATION,
+  });
+}
+
 export default function MapComponent() {
   const mapRef = useRef<MapRef | null>(null);
   const reverseRequestId = useRef(0);
+  const { theme } = useTheme();
+  const mapStyle = theme === "light" ? LIGHT_MAP_STYLE : DARK_MAP_STYLE;
 
   const [newLocation, setNewLocation] = useState<MapPoint | null>(null);
   const [areaName, setAreaName] = useState("");
@@ -85,6 +199,40 @@ export default function MapComponent() {
   const [growthAreas, setGrowthAreas] = useState<GrowthArea[]>([]);
   const [selectedGrowthArea, setSelectedGrowthArea] =
     useState<GrowthArea | null>(null);
+  const [reportsByLocation, setReportsByLocation] = useState<
+    Record<string, CachedReport>
+  >(() => {
+    if (typeof window === "undefined") return {};
+
+    try {
+      const raw = window.localStorage.getItem("jewel-report-cache-v1");
+      if (!raw) return {};
+      const parsed: unknown = JSON.parse(raw);
+
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed)
+      ) {
+        return parsed as Record<string, CachedReport>;
+      }
+    } catch {
+      // Ignore corrupt or unavailable local storage.
+    }
+
+    return {};
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "jewel-report-cache-v1",
+        JSON.stringify(reportsByLocation),
+      );
+    } catch {
+      // Reports remain available in memory if storage is full.
+    }
+  }, [reportsByLocation]);
   const [webglSupported] = useState(() => {
     if (typeof document === "undefined") return true;
 
@@ -109,13 +257,26 @@ export default function MapComponent() {
     return () => window.clearTimeout(timer);
   }, [isMapLoaded, mapError, webglSupported]);
 
-  const handleLocationSelect = useCallback((position: MapPoint) => {
-    setNewLocation(position);
-    setIsPopupOpen(true);
-    setIsReportModalOpen(false);
-    setGrowthAreas([]);
-    setSelectedGrowthArea(null);
-  }, []);
+  const handleLocationSelect = useCallback(
+    (position: MapPoint) => {
+      const key = `${position.lat.toFixed(5)},${position.lng.toFixed(5)}`;
+      const cached = reportsByLocation[key];
+
+      setNewLocation(position);
+      setIsPopupOpen(true);
+      setIsReportModalOpen(false);
+      setGrowthAreas(cached?.growthAreas ?? []);
+      setSelectedGrowthArea(null);
+    },
+    [reportsByLocation],
+  );
+
+  const reportKey = newLocation
+    ? `${newLocation.lat.toFixed(5)},${newLocation.lng.toFixed(5)}`
+    : "";
+  const cachedReport = reportKey
+    ? reportsByLocation[reportKey] ?? null
+    : null;
 
   const handleAreaFound = useCallback((name: string) => {
     setAreaName(name);
@@ -285,12 +446,16 @@ export default function MapComponent() {
   }
 
   return (
-    <div className="relative h-full w-full bg-[#030712]">
+    <div
+      className={`relative h-full w-full ${
+        theme === "light" ? "bg-[#eef3f8]" : "bg-[#030712]"
+      }`}
+    >
       <Map
         ref={mapRef}
         mapLib={maplibregl}
         initialViewState={DEFAULT_VIEW}
-        mapStyle={MAP_STYLE}
+        mapStyle={mapStyle}
         style={{ width: "100%", height: "100%" }}
         attributionControl={false}
         maxPitch={60}
@@ -300,89 +465,11 @@ export default function MapComponent() {
           const map = event.target;
           setIsMapLoaded(true);
           setMapError(null);
+          applyTerrain(map);
 
-          if (!map.getSource("terrain-dem")) {
-            map.addSource("terrain-dem", {
-              type: "raster-dem",
-              tiles: TERRAIN_TILES,
-              tileSize: 256,
-              maxzoom: 15,
-              encoding: "terrarium",
-              attribution: TERRAIN_ATTRIBUTION,
-            });
-          }
-
-          if (!map.getSource("terrain-color-dem")) {
-            map.addSource("terrain-color-dem", {
-              type: "raster-dem",
-              tiles: TERRAIN_TILES,
-              tileSize: 256,
-              maxzoom: 15,
-              encoding: "terrarium",
-            });
-          }
-
-          const styleLayers = map.getStyle().layers;
-          const beforeWater =
-            styleLayers.find((layer) => layer.id === "water")?.id ??
-            styleLayers.find((layer) => layer.type === "symbol")?.id;
-
-          if (!map.getLayer("terrain-color")) {
-            map.addLayer(
-              {
-                id: "terrain-color",
-                type: "color-relief",
-                source: "terrain-color-dem",
-                paint: {
-                  "color-relief-opacity": 0.62,
-                  "color-relief-color": [
-                    "interpolate",
-                    ["linear"],
-                    ["elevation"],
-                    0,
-                    "#081c15",
-                    60,
-                    "#123f2a",
-                    180,
-                    "#2f5d2a",
-                    350,
-                    "#6b7f2a",
-                    600,
-                    "#a8842c",
-                    1000,
-                    "#9a5b2a",
-                    1500,
-                    "#6b3f2a",
-                    2200,
-                    "#e2e8f0",
-                  ],
-                },
-              } as unknown as Parameters<typeof map.addLayer>[0],
-              beforeWater,
-            );
-          }
-
-          if (!map.getLayer("terrain-hillshade")) {
-            map.addLayer(
-              {
-                id: "terrain-hillshade",
-                type: "hillshade",
-                source: "terrain-dem",
-                paint: {
-                  "hillshade-exaggeration": 0.32,
-                  "hillshade-shadow-color": "#020617",
-                  "hillshade-highlight-color": "#94a3b8",
-                  "hillshade-accent-color": "#1e293b",
-                },
-              } as unknown as Parameters<typeof map.addLayer>[0],
-              beforeWater,
-            );
-          }
-
-          map.setTerrain({
-            source: "terrain-dem",
-            exaggeration: TERRAIN_EXAGGERATION,
-          });
+          // MapLibre removes custom sources/layers when the style changes.
+          // Re-apply the terrain whenever the light/dark style reloads.
+          map.on("style.load", () => applyTerrain(map));
         }}
         onClick={handleMapClick}
         onError={(event) => {
@@ -511,7 +598,7 @@ export default function MapComponent() {
                 disabled={!areaName || isAreaLoading}
                 className="mt-3 w-full rounded-lg bg-indigo-500 px-3 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Configure report
+                {cachedReport ? "View report" : "Configure report"}
               </button>
             </div>
           </Popup>
@@ -565,7 +652,7 @@ export default function MapComponent() {
               Loading map
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Fetching dark vector tiles...
+              Fetching vector tiles...
             </p>
           </div>
         </div>
@@ -616,6 +703,14 @@ export default function MapComponent() {
           onGrowthAreas={handleGrowthAreas}
           onFocusArea={handleFocusGrowthArea}
           onShowOnMap={handleShowGrowthAreas}
+          cachedReport={cachedReport}
+          onReportGenerated={(report) => {
+            if (!reportKey) return;
+            setReportsByLocation((current) => ({
+              ...current,
+              [reportKey]: report,
+            }));
+          }}
         />
       )}
     </div>

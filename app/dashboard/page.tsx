@@ -45,13 +45,13 @@ export default async function DashboardPage() {
             <span className="ml-auto h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
           </Link>
 
-          <span className="flex cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-500">
+          <Link
+            href="/reports"
+            className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/[0.04] hover:text-slate-100"
+          >
             <LayersIcon className="h-4 w-4" />
             Saved Reports
-            <span className="ml-auto rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-              Soon
-            </span>
-          </span>
+          </Link>
         </nav>
 
         <div className="mt-6 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4">
