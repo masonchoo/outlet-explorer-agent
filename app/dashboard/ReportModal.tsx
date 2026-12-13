@@ -378,7 +378,7 @@ export default function ReportModal({
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-slate-400">
-                Est. foot traffic / day
+                Visitor volume / day
               </span>
               <input
                 type="number"
@@ -442,9 +442,8 @@ export default function ReportModal({
           </button>
 
           <p className="text-[10px] leading-4 text-slate-600">
-            Blank traffic or rent fields are estimated by the AI as rough
-            benchmarks—always verify actual quotes and mall/street activity on
-            site.
+            Blank visitor volume or rent fields are estimated by the AI as
+            rough benchmarks—always verify actual quotes and activity on site.
           </p>
         </section>
 
@@ -553,7 +552,7 @@ export default function ReportModal({
                         value={summary.asking_rent}
                       />
                       <SummaryMetric
-                        label="Customer count (footfall)"
+                        label="Visitor volume"
                         value={summary.footfall_estimate}
                       />
                     </div>

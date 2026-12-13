@@ -24,7 +24,7 @@ const features = [
     icon: SparklesIcon,
     title: "Generate a verdict",
     description:
-      "Pair footfall and rent assumptions with an AI analyst that weighs growth potential and risks.",
+      "Pair visitor volume and rent assumptions with an AI analyst that weighs growth potential and risks.",
   },
 ];
 
@@ -80,7 +80,7 @@ export default function Home() {
 
         <p className="mt-6 max-w-2xl text-base leading-7 text-slate-400 sm:text-lg sm:leading-8">
           Search any shopping mall, office building, or landmark, then pair
-          footfall and rent assumptions with an AI-backed viability report — all
+          visitor volume and rent assumptions with an AI-backed viability report — all
           from one dark, focused workspace.
         </p>
 

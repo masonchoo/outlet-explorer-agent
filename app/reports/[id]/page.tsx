@@ -108,7 +108,7 @@ export default async function SavedReportPage({
               </div>
               <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
                 <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  Footfall
+                  Visitor volume
                 </p>
                 <p className="mt-1 line-clamp-3 text-[11px] font-medium leading-4 text-slate-200">
                   {summary.footfall_estimate}
@@ -129,7 +129,7 @@ export default async function SavedReportPage({
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
             <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-              Footfall input
+              Visitor volume input
             </p>
             <p className="mt-1 text-xs text-slate-300">
               {report.footfall || "Not provided"}

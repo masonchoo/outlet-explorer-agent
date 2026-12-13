@@ -18,7 +18,7 @@ export default async function DashboardPage() {
       active="map"
       eyebrow="Outlet workspace"
       title="Outlet Potential Explorer"
-      subtitle="Analyze footfall and location viability across your next outlet."
+      subtitle="Analyze visitor volume and location viability across your next outlet."
       badge={{ label: "Live Map search", live: true }}
       mainClassName="overflow-hidden"
     >

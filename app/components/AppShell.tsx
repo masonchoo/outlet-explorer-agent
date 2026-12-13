@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import ScoringGuide from "./ScoringGuide";
 import UserMenu from "./UserMenu";
 import { LayersIcon, MapPinIcon, SparklesIcon } from "./icons";
 
@@ -92,7 +93,7 @@ export default function AppShell({
           </div>
           <p className="mt-2 text-xs leading-5 text-slate-400">
             Pick any mall, office building, or commercial building, then pair
-            footfall and rent assumptions with an instant viability report.
+            visitor volume and rent assumptions with an instant viability report.
           </p>
         </div>
 
@@ -148,7 +149,10 @@ export default function AppShell({
             </p>
           </div>
 
-          <UserMenu email={email} name={name} />
+          <div className="flex shrink-0 items-center gap-2">
+            <ScoringGuide />
+            <UserMenu email={email} name={name} />
+          </div>
         </header>
 
         {children}

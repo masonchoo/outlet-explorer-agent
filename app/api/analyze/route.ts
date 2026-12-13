@@ -450,7 +450,7 @@ function normalizeGrowthAreas(
       band: scoreBand(score),
       rationale:
         asString(raw.rationale) ||
-        "Nearby area with potential for additional outlet foot traffic and appraisal demand.",
+        "Nearby area with potential for additional outlet visitor volume and appraisal demand.",
       growth_driver: asString(raw.growth_driver) || undefined,
       distance_km: Number(distance.toFixed(2)),
       source: "ai",
@@ -479,7 +479,7 @@ function fallbackGrowthAreas(candidates: Candidate[]): GrowthArea[] {
     category: candidate.category,
     score: candidate.category === "Shopping mall" ? 78 : 70,
     band: scoreBand(candidate.category === "Shopping mall" ? 78 : 70),
-    rationale: `Nearby ${candidate.category.toLowerCase()} anchor identified from OpenStreetMap. Validate shopper/item fit, competition, footfall, and rent before committing.`,
+    rationale: `Nearby ${candidate.category.toLowerCase()} anchor identified from OpenStreetMap. Validate shopper/item fit, competition, visitor volume, and rent before committing.`,
     growth_driver: "OSM growth anchor",
     distance_km: candidate.distance_km,
     source: "osm",
@@ -611,10 +611,10 @@ async function fetchSummaryFallback({
   competitors: string;
   ai: AiProvider;
 }): Promise<Record<string, unknown> | null> {
-  const prompt = `Estimate the missing rent and footfall benchmarks for a Jewel Cafe outlet (buying pre-owned gold, jewellery, luxury watches, and designer bags) at:
+  const prompt = `Estimate the missing rent and visitor-volume benchmarks for a Jewel Cafe outlet (buying pre-owned gold, jewellery, luxury watches, and designer bags) at:
 - Area: ${area}
 - Asking rent: ${rent === "not provided" ? "not provided" : formatAskingRent(rent)}
-- User footfall: ${footfall === "not provided" ? "not provided" : `${footfall} people/day`}
+- User visitor volume: ${footfall === "not provided" ? "not provided" : `${footfall} people/day`}
 - Competitor context: ${competitors}
 
 Return ONLY valid JSON with this shape:
@@ -736,7 +736,7 @@ function summaryMarkdown(summary: AnalysisSummary): string {
     summary.asking_rent,
     summary.rent_comparison,
     "",
-    "## Customer Count Estimation (Footfall)",
+    "## Visitor Volume Estimation",
     summary.footfall_estimate,
   ].join("\n");
 }
@@ -795,7 +795,7 @@ export async function POST(req: Request) {
     const footfallLine =
       footfall !== "not provided"
         ? `${footfall} people/day (user estimate)`
-        : "not provided — provide a rough estimated daily foot traffic range for this area/property type and explicitly label it as an AI estimate";
+        : "not provided — provide a rough estimated daily visitor volume range for this area/property type and explicitly label it as an AI estimate";
 
     const rentLine =
       rent !== "not provided"
@@ -807,7 +807,7 @@ export async function POST(req: Request) {
 Evaluate the selected site for a new outlet:
 - Location/Building Name: ${area}
 - Coordinates: ${hasCoordinates ? `${lat}, ${lng}` : "not provided"}
-- Foot Traffic / Day: ${footfallLine}
+- Visitor Volume / Day: ${footfallLine}
 - Monthly Asking Rent: ${rentLine}
 - Shopper & Item Fit: assess typical mall/area visitors, the valuables they are likely to bring (gold, jewellery, luxury watches, designer bags), and movement across Chinese, Malay, Indian, and other local groups.
 - Local Market & Competitor Presence: ${competitors}; assess nearby pawn, gold, jewellery, watch, and branded-resale competition.
@@ -852,9 +852,9 @@ Rent comparison rule:
 - If no asking rent is provided, give a rough estimated range explicitly labeled as an AI estimate.
 - Always state both the estimated rent range and the asking-rent status.
 
-Customer count estimation:
-- Give a daily shopper footfall range and state the basis (anchors, mall type, day-of-week, tourism, office population).
-- If the user provided footfall, reconcile it with your own range rather than ignoring it.
+Visitor volume estimation:
+- Give a daily visitor volume range and state the basis (anchors, mall type, day-of-week, tourism, office population).
+- If the user provided visitor volume, reconcile it with your own range rather than ignoring it.
 
 Growth area rules:
 - Provide exactly 3 real nearby areas within 6 km of the selected site.
@@ -862,6 +862,7 @@ Growth area rules:
 - Prefer the provided OpenStreetMap anchors when relevant; do not invent coordinates far from the selected site.
 - Each rationale must cover shopper/item fit for gold, jewellery, watches, and branded bags, plus access/anchor draw, competition, and rent.
 - score must be a number between 0 and 100, not a string.
+- Use “visitor volume” in all user-facing prose; do not use the word “footfall”.
 - Keep the total narrative under 120 words; one sentence per field. Do not put Markdown headings inside the narrative fields.`;
 
     const ai = resolveAiProvider();
