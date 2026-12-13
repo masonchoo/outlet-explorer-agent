@@ -872,3 +872,23 @@ html.light [class*="text-emerald-100"] {
 html.light [class*="text-rose-100"] {
   color: #9f1239 !important;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Button interaction cursor                                                  */
+/* -------------------------------------------------------------------------- */
+
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-busy="true"],
+button[data-loading="true"] {
+  cursor: wait;
+}
+
+html.button-busy,
+html.button-busy * {
+  cursor: progress !important;
+}

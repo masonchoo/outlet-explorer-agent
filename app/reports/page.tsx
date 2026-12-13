@@ -5,12 +5,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/lib/auth";
 import { prisma } from "@/app/lib/prisma";
 import { parseSummary } from "@/app/lib/report-types";
-import UserMenu from "../components/UserMenu";
-import {
-  ArrowLeftIcon,
-  BookmarkIcon,
-  MapPinIcon,
-} from "../components/icons";
+import AppShell from "../components/AppShell";
+import { BookmarkIcon, MapPinIcon } from "../components/icons";
 import DeleteReportButton from "./DeleteReportButton";
 
 export const metadata = {
@@ -65,41 +61,18 @@ export default async function SavedReportsPage() {
   });
 
   return (
-    <div className="min-h-dvh text-slate-100">
-      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-        <header className="flex items-center justify-between gap-4">
-          <Link
-            href="/dashboard"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/[0.06]"
-          >
-            <ArrowLeftIcon className="h-4 w-4" />
-            Back to map
-          </Link>
-          <UserMenu email={email} name={session?.user?.name} />
-        </header>
-
-        <div className="mt-10">
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-indigo-400/20 bg-indigo-500/10 text-indigo-300">
-              <BookmarkIcon className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-300/80">
-                Workspace archive
-              </p>
-              <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-white">
-                Saved reports
-              </h1>
-            </div>
-          </div>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
-            Reopen any saved outlet analysis without spending another AI
-            request. Reports are private to your staff account.
-          </p>
-        </div>
-
+    <AppShell
+      email={email}
+      name={session?.user?.name}
+      active="reports"
+      eyebrow="Workspace archive"
+      title="Saved reports"
+      subtitle="Reopen any saved outlet analysis without spending another AI request. Reports are private to your staff account."
+      badge={{ label: "Private archive" }}
+    >
+      <div className="w-full max-w-5xl">
         {reports.length === 0 ? (
-          <div className="mt-8 rounded-2xl border border-white/10 bg-white/[0.03] p-10 text-center">
+          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-10 text-center">
             <BookmarkIcon className="mx-auto h-8 w-8 text-slate-500" />
             <p className="mt-4 text-sm font-medium text-slate-200">
               No saved reports yet
@@ -117,7 +90,7 @@ export default async function SavedReportsPage() {
             </Link>
           </div>
         ) : (
-          <div className="mt-8 grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             {reports.map((report) => {
               const summary = parseSummary(report.summary);
 
@@ -169,6 +142,6 @@ export default async function SavedReportsPage() {
           </div>
         )}
       </div>
-    </div>
+    </AppShell>
   );
 }

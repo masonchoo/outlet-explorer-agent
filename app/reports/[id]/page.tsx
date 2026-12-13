@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getServerSession } from "next-auth";
@@ -6,12 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { authOptions } from "@/app/lib/auth";
 import { prisma } from "@/app/lib/prisma";
 import { parseGrowthAreas, parseSummary } from "@/app/lib/report-types";
-import UserMenu from "../../components/UserMenu";
-import {
-  ArrowLeftIcon,
-  BookmarkIcon,
-  MapPinIcon,
-} from "../../components/icons";
+import AppShell from "../../components/AppShell";
 import DeleteReportButton from "../DeleteReportButton";
 
 export const metadata = {
@@ -67,41 +61,24 @@ export default async function SavedReportPage({
   const growthAreas = parseGrowthAreas(report.growthAreas);
 
   return (
-    <div className="min-h-dvh text-slate-100">
-      <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
-        <header className="flex items-center justify-between gap-4">
-          <Link
-            href="/reports"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/[0.06]"
-          >
-            <ArrowLeftIcon className="h-4 w-4" />
-            Saved reports
-          </Link>
-          <UserMenu email={email} name={session?.user?.name} />
-        </header>
-
-        <div className="mt-10 flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-indigo-300/80">
-              <BookmarkIcon className="h-3.5 w-3.5" />
-              Saved outlet report
-            </div>
-            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-              {report.areaName}
-            </h1>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-              <span className="inline-flex items-center gap-1">
-                <MapPinIcon className="h-3.5 w-3.5" />
-                {report.lat.toFixed(5)}, {report.lng.toFixed(5)}
-              </span>
-              <span>{formatDate(report.createdAt)}</span>
-            </div>
-          </div>
+    <AppShell
+      email={email}
+      name={session?.user?.name}
+      active="reports"
+      eyebrow="Saved outlet report"
+      title={report.areaName}
+      subtitle={`${report.lat.toFixed(5)}, ${report.lng.toFixed(5)} · ${formatDate(report.createdAt)}`}
+      badge={
+        summary ? { label: `${summary.score}/100 · ${summary.band}` } : null
+      }
+    >
+      <div className="w-full max-w-4xl">
+        <div className="flex justify-end">
           <DeleteReportButton reportId={report.id} />
         </div>
 
         {summary ? (
-          <div className="mt-6 space-y-2">
+          <div className="mt-3 space-y-2">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div
                 className={`rounded-xl border p-3 ${scoreClass(summary.band)}`}
@@ -149,7 +126,7 @@ export default async function SavedReportPage({
           </div>
         ) : null}
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
             <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-500">
               Footfall input
@@ -177,7 +154,7 @@ export default async function SavedReportPage({
         </div>
 
         {growthAreas.length > 0 ? (
-          <section className="mt-6 rounded-2xl border border-emerald-400/15 bg-emerald-400/[0.04] p-4">
+          <section className="mt-4 rounded-2xl border border-emerald-400/15 bg-emerald-400/[0.04] p-4">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-300/80">
               Nearby growth areas
             </p>
@@ -209,12 +186,12 @@ export default async function SavedReportPage({
           </section>
         ) : null}
 
-        <section className="mt-6 rounded-2xl border border-white/10 bg-[#050a17]/95 p-5 shadow-2xl shadow-black/40 sm:p-6">
+        <section className="mt-4 rounded-2xl border border-white/10 bg-[#050a17]/95 p-5 shadow-2xl shadow-black/40 sm:p-6">
           <div className="ai-markdown">
             <ReactMarkdown>{report.analysis}</ReactMarkdown>
           </div>
         </section>
       </div>
-    </div>
+    </AppShell>
   );
 }
