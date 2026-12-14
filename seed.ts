@@ -17,22 +17,37 @@ const adapter = new PrismaMariaDb({
 
 const prisma = new PrismaClient({ adapter });
 
+const USERS_TO_SEED = [
+  {
+    email: "staff@jewelcafe.com",
+    name: "Jewel Cafe Staff",
+    password: "password123",
+  },
+  {
+    email: "mason@crane-a.co.jp",
+    name: "Mason Choo",
+    password: "CraneCentral_135",
+  },
+];
+
 async function main() {
-  const email = "staff@jewelcafe.com";
-  const password = "password123";
-  const hashedPassword = await bcrypt.hash(password, 10);
+  for (const account of USERS_TO_SEED) {
+    const hashedPassword = await bcrypt.hash(account.password, 10);
 
-  const user = await prisma.user.upsert({
-    where: { email },
-    update: {},
-    create: {
-      email,
-      name: "Jewel Cafe Staff",
-      password: hashedPassword,
-    },
-  });
+    const user = await prisma.user.upsert({
+      where: { email: account.email },
+      update: {
+        name: account.name,
+      },
+      create: {
+        email: account.email,
+        name: account.name,
+        password: hashedPassword,
+      },
+    });
 
-  console.log("Seeded user:", user.email);
+    console.log("Seeded user:", user.email);
+  }
 }
 
 main()
