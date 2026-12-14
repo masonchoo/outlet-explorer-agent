@@ -875,7 +875,7 @@ export async function POST(req: Request) {
       Math.abs(lng) <= 180;
 
     const cacheKey = JSON.stringify({
-      version: 5,
+      version: 6,
       area,
       lat: hasCoordinates ? lat.toFixed(5) : "",
       lng: hasCoordinates ? lng.toFixed(5) : "",
@@ -943,11 +943,11 @@ Return ONLY a valid JSON object (no markdown fences and no text before or after 
   ]
 }
 
-Score bands (0–100), applied strictly and honestly without inflation:
-- 80–100 Strong: reserve for genuinely strong locations where shopper/item fit for gold, jewellery, watches, and branded bags is clear, access and anchor draw are strong, visitor volume and surrounding retail support healthy appraisal demand, competition is manageable, and rent is reasonable versus local estimates without major unverified assumptions or rent-to-visitor strain.
-- 65–79 Secondary: solid secondary potential, or good location signals that still carry moderate competition, rent trade-offs, or unverified assumptions needing on-site validation.
-- Below 65 Weak: weak shopper/item fit, heavy competition, poor access/draw, or rent that looks high relative to the local market or visitor volume.
-The summary.score is the overall rating for the selected site. Score every growth area with the same strict bands.
+Score bands (0–100), applied honestly and consistently:
+- 80–100 Strong: strong overall viability for a Jewel Cafe outlet—clear shopper/item fit for gold, jewellery, watches, and branded bags, strong anchor draw and access, healthy visitor volume and surrounding retail activity, manageable competition, and asking/estimated rent that is reasonable or well-positioned for the market without severe mismatch. Score 80+ when these conditions are clearly met.
+- 65–79 Secondary: solid secondary potential, or good location signals that still carry moderate rent pressure, higher competition, or unverified assumptions needing on-site validation.
+- Below 65 Weak: weak shopper/item fit, poor access/anchor draw, heavy competition, or rent that is high/mismatched relative to local benchmarks and visitor volume.
+The summary.score is the overall rating for the selected site. Score every growth area with the same bands.
 
 Rent comparison & extreme-input rule:
 - If an asking rent is provided, state a rough estimated market range for that area/property type, compare the asking rent (roughly in line, moderately above, or well above typical estimates), and factor the cost pressure into summary.score and ## Key Risks.
