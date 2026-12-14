@@ -30,6 +30,15 @@ type ParsedModelOutput = {
   areas: unknown[];
 };
 
+type EconomicsAssessment = {
+  monthlyRentRm: number | null;
+  dailyVisitors: number | null;
+  rentPerDailyVisitorRm: number | null;
+  severity: "none" | "moderate" | "severe";
+  scorePenalty: number;
+  warningNote: string | null;
+};
+
 const ANALYSIS_CACHE_TTL_MS = 10 * 60 * 1000;
 const CANDIDATE_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_GROWTH_AREAS = 3;
@@ -120,6 +129,85 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function parsePositiveNumber(raw: string): number | null {
+  if (!raw || raw === "not provided") return null;
+  const cleaned = raw.replace(/,/g, "").trim();
+  const kMatch = cleaned.match(/(\d+(?:\.\d+)?)\s*k\b/i);
+  if (kMatch) {
+    const val = Number(kMatch[1]) * 1000;
+    return Number.isFinite(val) && val > 0 ? val : null;
+  }
+  const numMatch = cleaned.match(/(\d+(?:\.\d+)?)/);
+  if (!numMatch) return null;
+  const val = Number(numMatch[1]);
+  return Number.isFinite(val) && val > 0 ? val : null;
+}
+
+function evaluateEconomicsMismatch(
+  rent: string,
+  footfall: string,
+): EconomicsAssessment {
+  const monthlyRentRm = parsePositiveNumber(rent);
+  const dailyVisitors = parsePositiveNumber(footfall);
+
+  if (
+    monthlyRentRm === null ||
+    dailyVisitors === null ||
+    !Number.isFinite(monthlyRentRm) ||
+    !Number.isFinite(dailyVisitors)
+  ) {
+    return {
+      monthlyRentRm,
+      dailyVisitors,
+      rentPerDailyVisitorRm: null,
+      severity: "none",
+      scorePenalty: 0,
+      warningNote: null,
+    };
+  }
+
+  const rentPerDailyVisitorRm = monthlyRentRm / dailyVisitors;
+
+  // Extreme mismatch: very low daily visitor volume paired with very high rent
+  // or extreme monthly rent relative to daily traffic.
+  if (
+    (dailyVisitors <= 500 && monthlyRentRm >= 30_000) ||
+    rentPerDailyVisitorRm >= 150
+  ) {
+    return {
+      monthlyRentRm,
+      dailyVisitors,
+      rentPerDailyVisitorRm,
+      severity: "severe",
+      scorePenalty: 35,
+      warningNote: `Extreme rent-to-visitor mismatch (RM ${monthlyRentRm.toLocaleString("en-MY")}/mo with ~${dailyVisitors.toLocaleString("en-MY")} visitors/day, or ~RM ${Math.round(rentPerDailyVisitorRm).toLocaleString("en-MY")} monthly rent per daily visitor): verify inputs and unit economics carefully before proceeding.`,
+    };
+  }
+
+  if (
+    (dailyVisitors <= 1_000 && monthlyRentRm >= 20_000) ||
+    rentPerDailyVisitorRm >= 60
+  ) {
+    return {
+      monthlyRentRm,
+      dailyVisitors,
+      rentPerDailyVisitorRm,
+      severity: "moderate",
+      scorePenalty: 15,
+      warningNote: `Elevated rent-to-visitor ratio (RM ${monthlyRentRm.toLocaleString("en-MY")}/mo against ~${dailyVisitors.toLocaleString("en-MY")} visitors/day): double-check traffic counts and rent terms.`,
+    };
+  }
+
+  return {
+    monthlyRentRm,
+    dailyVisitors,
+    rentPerDailyVisitorRm,
+    severity: "none",
+    scorePenalty: 0,
+    warningNote: null,
+  };
 }
 
 function normalizeName(value: string): string {
@@ -250,13 +338,10 @@ async function fetchNominatimCandidates(
 
     const itemLat = Number(item.lat);
     const itemLng = Number(item.lon);
-    const name = asString(item.name) || asString(item.display_name).split(",")[0];
+    const name =
+      asString(item.name) || asString(item.display_name).split(",")[0];
 
-    if (
-      !name ||
-      !Number.isFinite(itemLat) ||
-      !Number.isFinite(itemLng)
-    ) {
+    if (!name || !Number.isFinite(itemLat) || !Number.isFinite(itemLng)) {
       continue;
     }
 
@@ -296,8 +381,6 @@ async function fetchNearbyCandidates(
 
   const candidates: Candidate[] = [];
 
-  // Mall + two common Malaysian commercial-building terms. This intentionally
-  // excludes transit hubs, museums, and tourist landmarks.
   for (const query of ["mall", "menara", "wisma"]) {
     try {
       candidates.push(...(await fetchNominatimCandidates(query, lat, lng)));
@@ -365,9 +448,7 @@ function parseModelOutput(raw: string): ParsedModelOutput {
         analysis: asString(parsed.analysis),
         summary: isObject(parsed.summary) ? parsed.summary : null,
         narrative: isObject(parsed.narrative) ? parsed.narrative : null,
-        areas: Array.isArray(parsed.growth_areas)
-          ? parsed.growth_areas
-          : [],
+        areas: Array.isArray(parsed.growth_areas) ? parsed.growth_areas : [],
       };
     } catch {
       // Try the next candidate.
@@ -549,11 +630,13 @@ function normalizeSummary({
   rent,
   footfall,
   areas,
+  economics,
 }: {
   raw: Record<string, unknown> | null;
   rent: string;
   footfall: string;
   areas: GrowthArea[];
+  economics: EconomicsAssessment;
 }): AnalysisSummary {
   const rawScore = Number(raw?.score);
   const fallbackScore =
@@ -562,12 +645,10 @@ function normalizeSummary({
           areas.reduce((total, area) => total + area.score, 0) / areas.length,
         )
       : 70;
+  const baseScore = Number.isFinite(rawScore) ? rawScore : fallbackScore;
   const score = Math.max(
     0,
-    Math.min(
-      100,
-      Math.round(Number.isFinite(rawScore) ? rawScore : fallbackScore),
-    ),
+    Math.min(100, Math.round(baseScore - economics.scorePenalty)),
   );
   const band = scoreBand(score);
   const estimatedRent =
@@ -577,11 +658,20 @@ function normalizeSummary({
     rent !== "not provided"
       ? formatAskingRent(rent)
       : asString(raw?.asking_rent) || "Not provided";
-  const rentComparison =
+
+  const baseRentComparison =
     asString(raw?.rent_comparison) ||
     (rent !== "not provided"
       ? "Compare the asking rent with the estimated range above and validate the quote on site."
       : "No asking rent was provided; the estimated range above is an AI estimate.");
+
+  const rentComparison =
+    economics.warningNote &&
+    !baseRentComparison.toLowerCase().includes("mismatch") &&
+    !baseRentComparison.toLowerCase().includes("implausible")
+      ? `${baseRentComparison} ${economics.warningNote}`
+      : baseRentComparison;
+
   const footfallEstimate =
     asString(raw?.footfall_estimate) ||
     (footfall !== "not provided"
@@ -681,11 +771,13 @@ function buildNarrative({
   summary,
   areas,
   area,
+  economics,
 }: {
   narrative: Record<string, unknown> | null;
   summary: AnalysisSummary;
   areas: GrowthArea[];
   area: string;
+  economics: EconomicsAssessment;
 }): string {
   const fallbackGrowth =
     areas.length > 0
@@ -702,9 +794,17 @@ function buildNarrative({
     `${area} is the selected site. The assessment considers shopper profile, anchor draw, and the surrounding commercial cluster for a pre-owned gold, jewellery, watch, and branded-bag outlet.`;
   const growthPotential =
     asString(narrative?.growth_potential) || fallbackGrowth;
-  const keyRisks =
+
+  const baseRisks =
     asString(narrative?.key_risks) ||
     `${summary.rent_comparison} Competition, shopper/item fit, and negotiation room should be validated on site before committing.`;
+  const keyRisks =
+    economics.warningNote &&
+    !baseRisks.toLowerCase().includes("mismatch") &&
+    !baseRisks.toLowerCase().includes("implausible")
+      ? `${baseRisks} ${economics.warningNote}`
+      : baseRisks;
+
   const finalVerdict =
     asString(narrative?.final_verdict) ||
     `${summary.score}/100 — ${summary.band}. ${scoreBandDescription(summary.band)}`;
@@ -772,7 +872,7 @@ export async function POST(req: Request) {
       Math.abs(lng) <= 180;
 
     const cacheKey = JSON.stringify({
-      version: 3,
+      version: 4,
       area,
       lat: hasCoordinates ? lat.toFixed(5) : "",
       lng: hasCoordinates ? lng.toFixed(5) : "",
@@ -788,9 +888,8 @@ export async function POST(req: Request) {
       });
     }
 
-    const candidates = hasCoordinates
-      ? await fetchWithBudget(lat, lng)
-      : [];
+    const economics = evaluateEconomicsMismatch(rent, footfall);
+    const candidates = hasCoordinates ? await fetchWithBudget(lat, lng) : [];
 
     const footfallLine =
       footfall !== "not provided"
@@ -847,8 +946,9 @@ Score bands (0–100), applied honestly without inflation:
 - Below 65 Weak: weak shopper/item fit, heavy competition, or rent that looks high relative to the local market.
 The summary.score is the overall rating for the selected site. Score every growth area with the same bands.
 
-Rent comparison rule:
+Rent comparison & extreme-input rule:
 - If an asking rent is provided, state a rough estimated market range for that area/property type, compare the asking rent (roughly in line, moderately above, or well above typical estimates), and factor the cost pressure into summary.score and ## Key Risks.
+- If the user's visitor volume and asking rent are implausible or severely mismatched (such as very low daily visitor volume paired with very high monthly rent), explicitly flag the mismatch as unrealistic or high-risk in rent_comparison and key_risks, and score summary.score conservatively.
 - If no asking rent is provided, give a rough estimated range explicitly labeled as an AI estimate.
 - Always state both the estimated rent range and the asking-rent status.
 
@@ -935,7 +1035,7 @@ Growth area rules:
         "chars",
         content.length,
         "usage",
-        JSON.stringify(isObject(aiData) ? aiData.usage ?? null : null),
+        JSON.stringify(isObject(aiData) ? (aiData.usage ?? null) : null),
         "head",
         content.slice(0, 500),
       );
@@ -985,6 +1085,7 @@ Growth area rules:
       rent,
       footfall,
       areas: growthAreas,
+      economics,
     });
     const narrative =
       parsed.analysis ||
@@ -993,6 +1094,7 @@ Growth area rules:
         summary,
         areas: growthAreas,
         area,
+        economics,
       });
     const analysis = `${summaryMarkdown(summary)}\n\n${narrative}`.trim();
 
