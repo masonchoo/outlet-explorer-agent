@@ -6,6 +6,7 @@ import {
   type AnalyzeResponse,
   type GrowthArea,
 } from "@/app/lib/analysis-types";
+import { namesLikelySameSite } from "@/app/lib/site-match";
 
 export const maxDuration = 60;
 
@@ -217,6 +218,22 @@ function normalizeName(value: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+
+function isSelectedSite(
+  name: string,
+  lat: number,
+  lng: number,
+  selectedArea: string,
+  selectedLat: number,
+  selectedLng: number,
+): boolean {
+  if (namesLikelySameSite(name, selectedArea)) return true;
+
+  return (
+    haversineKm(selectedLat, selectedLng, lat, lng) <
+    MIN_GROWTH_AREA_DISTANCE_KM
+  );
 }
 
 const EARTH_RADIUS_KM = 6371;
@@ -468,6 +485,7 @@ function normalizeGrowthAreas(
   candidates: Candidate[],
   lat: number,
   lng: number,
+  selectedArea: string,
 ): GrowthArea[] {
   const normalized: GrowthArea[] = [];
 
@@ -482,6 +500,10 @@ function normalizeGrowthAreas(
       continue;
     }
 
+    if (isSelectedSite(name, rawLat, rawLng, selectedArea, lat, lng)) {
+      continue;
+    }
+
     const normalizedName = normalizeName(name);
     const nameMatches = candidates.filter((candidate) => {
       const candidateName = normalizeName(candidate.name);
@@ -493,6 +515,21 @@ function normalizeGrowthAreas(
     });
 
     const matchedCandidate = nameMatches[0];
+
+    if (
+      matchedCandidate &&
+      isSelectedSite(
+        matchedCandidate.name,
+        matchedCandidate.lat,
+        matchedCandidate.lng,
+        selectedArea,
+        lat,
+        lng,
+      )
+    ) {
+      continue;
+    }
+
     const areaLat = matchedCandidate?.lat ?? rawLat;
     const areaLng = matchedCandidate?.lng ?? rawLng;
     const distance = haversineKm(lat, lng, areaLat, areaLng);
@@ -541,7 +578,7 @@ function normalizeGrowthAreas(
   const deduped = new Map<string, GrowthArea>();
 
   for (const area of normalized) {
-    const key = `${normalizeName(area.name)}:${area.lat.toFixed(4)}:${area.lng.toFixed(4)}`;
+    const key = normalizeName(area.name);
     const existing = deduped.get(key);
     if (!existing || area.score > existing.score) deduped.set(key, area);
   }
@@ -551,28 +588,49 @@ function normalizeGrowthAreas(
     .slice(0, MAX_GROWTH_AREAS);
 }
 
-function fallbackGrowthAreas(candidates: Candidate[]): GrowthArea[] {
-  return candidates.slice(0, 3).map((candidate) => {
-    const score = candidate.category === "Shopping mall" ? 68 : 62;
-    return {
-      id: candidate.id,
-      name: candidate.name,
-      lat: candidate.lat,
-      lng: candidate.lng,
-      category: candidate.category,
-      score,
-      band: scoreBand(score),
-      rationale: `Unverified OpenStreetMap ${candidate.category.toLowerCase()} candidate (${candidate.distance_km} km away). Validate shopper/item fit, competition, visitor volume, and rent on site before treating as a strong site.`,
-      growth_driver: "OSM candidate (unverified)",
-      distance_km: candidate.distance_km,
-      source: "osm",
-    };
-  });
+function fallbackGrowthAreas(
+  candidates: Candidate[],
+  selectedArea: string,
+  lat: number,
+  lng: number,
+): GrowthArea[] {
+  return candidates
+    .filter(
+      (candidate) =>
+        !isSelectedSite(
+          candidate.name,
+          candidate.lat,
+          candidate.lng,
+          selectedArea,
+          lat,
+          lng,
+        ),
+    )
+    .slice(0, 3)
+    .map((candidate) => {
+      const score = candidate.category === "Shopping mall" ? 68 : 62;
+      return {
+        id: candidate.id,
+        name: candidate.name,
+        lat: candidate.lat,
+        lng: candidate.lng,
+        category: candidate.category,
+        score,
+        band: scoreBand(score),
+        rationale: `Unverified OpenStreetMap ${candidate.category.toLowerCase()} candidate (${candidate.distance_km} km away). Validate shopper/item fit, competition, visitor volume, and rent on site before treating as a strong site.`,
+        growth_driver: "OSM candidate (unverified)",
+        distance_km: candidate.distance_km,
+        source: "osm",
+      };
+    });
 }
 
 function ensureGrowthAreaCount(
   areas: GrowthArea[],
   candidates: Candidate[],
+  selectedArea: string,
+  lat: number,
+  lng: number,
 ): GrowthArea[] {
   if (areas.length >= 3) return areas.slice(0, 3);
 
@@ -584,6 +642,19 @@ function ensureGrowthAreaCount(
 
     const nameKey = normalizeName(candidate.name);
     if (names.has(nameKey)) continue;
+
+    if (
+      isSelectedSite(
+        candidate.name,
+        candidate.lat,
+        candidate.lng,
+        selectedArea,
+        lat,
+        lng,
+      )
+    ) {
+      continue;
+    }
 
     const score = candidate.category === "Shopping mall" ? 58 : 54;
     result.push({
@@ -875,7 +946,7 @@ export async function POST(req: Request) {
       Math.abs(lng) <= 180;
 
     const cacheKey = JSON.stringify({
-      version: 6,
+      version: 9,
       area,
       lat: hasCoordinates ? lat.toFixed(5) : "",
       lng: hasCoordinates ? lng.toFixed(5) : "",
@@ -892,7 +963,19 @@ export async function POST(req: Request) {
     }
 
     const economics = evaluateEconomicsMismatch(rent, footfall);
-    const candidates = hasCoordinates ? await fetchWithBudget(lat, lng) : [];
+    const candidates = hasCoordinates
+      ? (await fetchWithBudget(lat, lng)).filter(
+          (candidate) =>
+            !isSelectedSite(
+              candidate.name,
+              candidate.lat,
+              candidate.lng,
+              area,
+              lat,
+              lng,
+            ),
+        )
+      : [];
 
     const footfallLine =
       footfall !== "not provided"
@@ -1054,13 +1137,22 @@ Growth area rules:
       candidates,
       hasCoordinates ? lat : 0,
       hasCoordinates ? lng : 0,
+      area,
     );
 
     const growthAreas = ensureGrowthAreaCount(
       normalizedAreas.length > 0
         ? normalizedAreas
-        : fallbackGrowthAreas(candidates),
+        : fallbackGrowthAreas(
+            candidates,
+            area,
+            hasCoordinates ? lat : 0,
+            hasCoordinates ? lng : 0,
+          ),
       candidates,
+      area,
+      hasCoordinates ? lat : 0,
+      hasCoordinates ? lng : 0,
     );
 
     let rawSummary = parsed.summary;

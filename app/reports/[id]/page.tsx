@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { authOptions } from "@/app/lib/auth";
 import { prisma } from "@/app/lib/prisma";
 import { parseGrowthAreas, parseSummary } from "@/app/lib/report-types";
+import { namesLikelySameSite } from "@/app/lib/site-match";
 import AppShell from "../../components/AppShell";
 import DeleteReportButton from "../DeleteReportButton";
 
@@ -58,7 +59,9 @@ export default async function SavedReportPage({
   if (!report) notFound();
 
   const summary = parseSummary(report.summary);
-  const growthAreas = parseGrowthAreas(report.growthAreas);
+  const growthAreas = parseGrowthAreas(report.growthAreas).filter(
+    (area) => !namesLikelySameSite(area.name, report.areaName),
+  );
 
   return (
     <AppShell

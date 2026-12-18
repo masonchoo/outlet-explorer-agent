@@ -17,6 +17,7 @@ import type {
   GrowthArea,
   ReportInputs,
 } from "@/app/lib/analysis-types";
+import { namesLikelySameSite } from "@/app/lib/site-match";
 
 type ReportModalProps = {
   areaName: string;
@@ -136,7 +137,9 @@ export default function ReportModal({
     cachedReport?.summary ?? null,
   );
   const [growthAreas, setGrowthAreas] = useState<GrowthArea[]>(
-    cachedReport?.growthAreas ?? [],
+    (cachedReport?.growthAreas ?? []).filter(
+      (area) => !namesLikelySameSite(area.name, areaName),
+    ),
   );
   const [reportInputs, setReportInputs] = useState<ReportInputs | null>(
     cachedReport?.inputs ?? null,
@@ -148,6 +151,28 @@ export default function ReportModal({
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
   const [saveError, setSaveError] = useState("");
+
+  useEffect(() => {
+    if (!cachedReport || !areaName) return;
+
+    const filtered = cachedReport.growthAreas.filter(
+      (area) => !namesLikelySameSite(area.name, areaName),
+    );
+
+    if (filtered.length === cachedReport.growthAreas.length) return;
+
+    setGrowthAreas(filtered);
+    onGrowthAreas(filtered);
+    onReportGenerated?.({
+      ...cachedReport,
+      growthAreas: filtered,
+    });
+  }, [
+    areaName,
+    cachedReport,
+    onGrowthAreas,
+    onReportGenerated,
+  ]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -213,7 +238,11 @@ export default function ReportModal({
 
       const areas =
         isObject(payload) && Array.isArray(payload.growth_areas)
-          ? (payload.growth_areas as unknown[]).filter(isGrowthArea)
+          ? (payload.growth_areas as unknown[])
+              .filter(isGrowthArea)
+              .filter(
+                (area) => !namesLikelySameSite(area.name, areaName),
+              )
           : [];
       const nextSummary =
         isObject(payload) && isSummary(payload.summary)
