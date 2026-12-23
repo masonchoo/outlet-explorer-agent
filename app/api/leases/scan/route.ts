@@ -98,6 +98,10 @@ export async function POST(req: Request) {
     if (extracted.extractionMethod === "ocr_vision_needed" && !extracted.text) {
       const empty = emptyTerms();
       const economics = calculateEffectiveLeaseEconomics(empty);
+      const reason =
+        extracted.diagnostic ||
+        "No selectable text layer was found. Run OCR or vision-page extraction before trusting economics.";
+
       const response: LeaseScanResponse = {
         document_name: documentName,
         document_type: documentType,
@@ -111,13 +115,11 @@ export async function POST(req: Request) {
             code: "MISSING_TERM",
             severity: "High",
             title: "Scanned PDF requires OCR / vision fallback",
-            detail:
-              "No selectable text layer was found. Run OCR or vision-page extraction before trusting economics.",
+            detail: reason,
             citation: "PDF text layer",
           },
         ],
-        summary_markdown:
-          "Scanned PDF detected with no selectable text layer. Route pages through OCR/vision before extracting terms.",
+        summary_markdown: `${reason} Paste key clauses in the Lease scan tab or configure OCR fallback to extract terms.`,
         requires_ocr_fallback: true,
       };
       return NextResponse.json(response, { status: 200 });

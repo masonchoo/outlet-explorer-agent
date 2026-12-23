@@ -4,6 +4,7 @@ export interface ExtractedDocument {
   text: string;
   pageCount: number;
   extractionMethod: ExtractionMethod;
+  diagnostic?: string;
 }
 
 type PdfParseV2Instance = {
@@ -16,6 +17,60 @@ type PdfParseV2Instance = {
 };
 
 type PdfParseV2Constructor = new (opts: { data: Buffer }) => PdfParseV2Instance;
+
+async function tryExternalOcrFallback(
+  buffer: Buffer,
+  fileName: string,
+): Promise<string | null> {
+  const ocrUrl = process.env.LEASE_OCR_API_URL?.trim();
+  const ocrKey = process.env.LEASE_OCR_API_KEY?.trim();
+
+  if (!ocrUrl) return null;
+
+  try {
+    const form = new FormData();
+    const bytes = new Uint8Array(buffer);
+    form.append(
+      "file",
+      new Blob([bytes], { type: "application/pdf" }),
+      fileName || "lease.pdf",
+    );
+
+    const headers: Record<string, string> = {};
+    if (ocrKey) {
+      headers.Authorization = `Bearer ${ocrKey}`;
+    }
+
+    const res = await fetch(ocrUrl, {
+      method: "POST",
+      headers,
+      body: form,
+      signal: AbortSignal.timeout(45_000),
+    });
+
+    if (!res.ok) {
+      console.warn(`[lease-extractor] OCR fallback HTTP ${res.status}`);
+      return null;
+    }
+
+    const data = (await res.json().catch(() => null)) as {
+      text?: unknown;
+      extracted_text?: unknown;
+    } | null;
+
+    const text =
+      typeof data?.text === "string"
+        ? data.text.trim()
+        : typeof data?.extracted_text === "string"
+          ? data.extracted_text.trim()
+          : "";
+
+    return text.length >= 40 ? text : null;
+  } catch (err) {
+    console.warn("[lease-extractor] OCR fallback failed:", err);
+    return null;
+  }
+}
 
 export async function extractLeaseTextFromUpload(params: {
   file?: File | null;
@@ -45,10 +100,12 @@ export async function extractLeaseTextFromUpload(params: {
     };
   }
 
+  let cleaned = "";
+  let pageCount = 1;
+  let parserErrorMessage: string | null = null;
+
   try {
     const mod = (await import("pdf-parse")) as Record<string, unknown>;
-    let cleaned = "";
-    let pageCount = 1;
 
     if (typeof mod.PDFParse === "function") {
       const PDFParseClass = mod.PDFParse as PdfParseV2Constructor;
@@ -72,31 +129,49 @@ export async function extractLeaseTextFromUpload(params: {
       cleaned = (parsed.text ?? "").trim();
       pageCount = Math.max(1, Number(parsed.numpages) || 1);
     } else {
-      return {
-        text: pasted,
-        pageCount: 1,
-        extractionMethod: "ocr_vision_needed",
-      };
+      parserErrorMessage = "pdf-parse export shape not recognized.";
     }
+  } catch (err) {
+    parserErrorMessage =
+      err instanceof Error ? err.message : "Unknown pdf-parse runtime error.";
+    console.error("[lease-extractor] pdf-parse failed:", err);
+  }
 
-    if (cleaned.length < 120) {
-      return {
-        text: cleaned,
-        pageCount,
-        extractionMethod: "ocr_vision_needed",
-      };
-    }
-
+  if (cleaned.length >= 120) {
     return {
       text: cleaned,
       pageCount,
       extractionMethod: "text_pdf",
     };
-  } catch {
+  }
+
+  const ocrText = await tryExternalOcrFallback(buffer, params.file.name);
+  if (ocrText) {
     return {
-      text: pasted,
-      pageCount: 1,
-      extractionMethod: "ocr_vision_needed",
+      text: ocrText,
+      pageCount,
+      extractionMethod: "text_pdf",
+      diagnostic: "Extracted via OCR fallback.",
     };
   }
+
+  if (pasted.length >= 120) {
+    return {
+      text: pasted,
+      pageCount,
+      extractionMethod: "pasted_text",
+      diagnostic:
+        parserErrorMessage ??
+        "PDF had little/no selectable text; used pasted lease text.",
+    };
+  }
+
+  return {
+    text: cleaned,
+    pageCount,
+    extractionMethod: "ocr_vision_needed",
+    diagnostic: parserErrorMessage
+      ? `PDF parser error: ${parserErrorMessage}`
+      : `Extracted ${cleaned.length} characters from ${pageCount} page(s) (likely scanned/image PDF or encrypted).`,
+  };
 }
