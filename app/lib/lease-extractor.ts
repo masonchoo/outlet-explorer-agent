@@ -18,6 +18,39 @@ type PdfParseV2Instance = {
 
 type PdfParseV2Constructor = new (opts: { data: Buffer }) => PdfParseV2Instance;
 
+function ensureServerPdfGlobals() {
+  const g = globalThis as Record<string, unknown>;
+  if (typeof g.DOMMatrix === "undefined") {
+    g.DOMMatrix = class DOMMatrixPolyfill {
+      a = 1;
+      b = 0;
+      c = 0;
+      d = 1;
+      e = 0;
+      f = 0;
+      constructor(_init?: unknown) {}
+      multiplySelf() {
+        return this;
+      }
+      translateSelf() {
+        return this;
+      }
+      scaleSelf() {
+        return this;
+      }
+      rotateSelf() {
+        return this;
+      }
+      invertSelf() {
+        return this;
+      }
+      transformPoint(pt?: { x?: number; y?: number }) {
+        return { x: pt?.x ?? 0, y: pt?.y ?? 0 };
+      }
+    };
+  }
+}
+
 async function tryExternalOcrFallback(
   buffer: Buffer,
   fileName: string,
@@ -105,6 +138,7 @@ export async function extractLeaseTextFromUpload(params: {
   let parserErrorMessage: string | null = null;
 
   try {
+    ensureServerPdfGlobals();
     const mod = (await import("pdf-parse")) as Record<string, unknown>;
 
     if (typeof mod.PDFParse === "function") {
