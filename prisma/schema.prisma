@@ -12,6 +12,7 @@ model User {
   password     String        // Hashed via bcrypt
   name         String
   savedReports SavedReport[]
+  leaseScans LeaseScan[]
 }
 
 model OutletProfile {
@@ -44,7 +45,28 @@ model SavedReport {
   analysis    String   @db.LongText
   summary     Json?
   growthAreas Json?
+  leaseScans LeaseScan[]
   createdAt   DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+model LeaseScan {
+  id                  Int         @id @default(autoincrement())
+  userId              Int
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  savedReportId       Int?
+  savedReport         SavedReport? @relation(fields: [savedReportId], references: [id], onDelete: SetNull)
+  documentName        String
+  documentType        String      // "LOO" | "TENANCY_AGREEMENT" | "ADDENDUM" | "OTHER"
+  extractionMethod    String      // "text_pdf" | "pasted_text" | "ocr_vision_needed"
+  pageCount           Int         @default(1)
+  extractedTerms      Json
+  effectiveEconomics  Json
+  redFlags            Json
+  overallRisk         String      // "Low" | "Medium" | "High"
+  summaryMarkdown     String      @db.LongText
+  createdAt           DateTime    @default(now())
+
+  @@index([userId, createdAt])
+  @@index([savedReportId])
 }
