@@ -6,6 +6,17 @@ export interface ExtractedDocument {
   extractionMethod: ExtractionMethod;
 }
 
+type PdfParseV2Instance = {
+  getText: () => Promise<{
+    text?: string;
+    total?: number;
+    pages?: unknown[];
+  }>;
+  destroy?: () => Promise<void>;
+};
+
+type PdfParseV2Constructor = new (opts: { data: Buffer }) => PdfParseV2Instance;
+
 export async function extractLeaseTextFromUpload(params: {
   file?: File | null;
   rawText?: string;
@@ -34,14 +45,39 @@ export async function extractLeaseTextFromUpload(params: {
     };
   }
 
-  // Optional text-layer extraction: install `pdf-parse` if you want digital PDFs
-  // parsed server-side without OCR. If empty/scanned, flag for OCR/vision fallback.
   try {
-    const mod = await import("pdf-parse");
-    const pdfParse = mod.default;
-    const parsed = await pdfParse(buffer);
-    const cleaned = (parsed.text ?? "").trim();
-    const pageCount = Math.max(1, Number(parsed.numpages) || 1);
+    const mod = (await import("pdf-parse")) as Record<string, unknown>;
+    let cleaned = "";
+    let pageCount = 1;
+
+    if (typeof mod.PDFParse === "function") {
+      const PDFParseClass = mod.PDFParse as PdfParseV2Constructor;
+      const parser = new PDFParseClass({ data: buffer });
+      try {
+        const result = await parser.getText();
+        cleaned = (result.text ?? "").trim();
+        pageCount = Math.max(
+          1,
+          Number(result.total) ||
+            (Array.isArray(result.pages) ? result.pages.length : 1),
+        );
+      } finally {
+        await parser.destroy?.().catch(() => undefined);
+      }
+    } else if (typeof mod.default === "function") {
+      const pdfParseFn = mod.default as (
+        buf: Buffer,
+      ) => Promise<{ text?: string; numpages?: number }>;
+      const parsed = await pdfParseFn(buffer);
+      cleaned = (parsed.text ?? "").trim();
+      pageCount = Math.max(1, Number(parsed.numpages) || 1);
+    } else {
+      return {
+        text: pasted,
+        pageCount: 1,
+        extractionMethod: "ocr_vision_needed",
+      };
+    }
 
     if (cleaned.length < 120) {
       return {

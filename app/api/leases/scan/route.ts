@@ -13,6 +13,7 @@ import type {
 } from "@/app/lib/lease-types";
 
 export const maxDuration = 60;
+const LLM_TIMEOUT_MS = 55_000;
 
 function resolveAiProvider() {
   const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim();
